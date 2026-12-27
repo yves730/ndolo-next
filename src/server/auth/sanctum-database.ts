@@ -1,0 +1,72 @@
+import "server-only";
+import { withReadDatabase, type ReadDatabase } from "../database";
+import {
+  getSanctumTokenLookup,
+  verifySanctumPersonalToken,
+  type SanctumTokenRecord,
+  type SanctumVerificationOptions,
+} from "./sanctum";
+
+function databaseId(value: string, dialect: ReadDatabase["dialect"]): string | bigint | null {
+  if (value.length === 0 || /[^0-9]/.test(value)) return null;
+  const id = BigInt(value);
+  const maximum = dialect === "sqlite" ? "9223372036854775807" : "18446744073709551615";
+  if (id > BigInt(maximum)) return null;
+  // SQLite numeric strings can compare as rounded REALs; MySQL accepts exact decimal strings.
+  return dialect === "sqlite" ? id : id.toString();
+}
+
+function tokenRecord(row: Record<string, unknown> | undefined): SanctumTokenRecord | null {
+  if (row === undefined) return null;
+  if (
+    typeof row.id !== "string" ||
+    typeof row.tokenable_type !== "string" ||
+    typeof row.tokenable_id !== "string" ||
+    typeof row.token !== "string" ||
+    (row.abilities !== null && typeof row.abilities !== "string") ||
+    (row.created_at !== null && typeof row.created_at !== "string") ||
+    (row.expires_at !== null && typeof row.expires_at !== "string")
+  ) {
+    throw new Error("Incompatible Sanctum token storage");
+  }
+  return {
+    id: row.id,
+    tokenable_type: row.tokenable_type,
+    tokenable_id: row.tokenable_id,
+    token: row.token,
+    abilities: row.abilities,
+    created_at: row.created_at,
+    expires_at: row.expires_at,
+  };
+}
+
+export async function verifyDatabaseSanctumPersonalToken(
+  credential: string,
+  options: SanctumVerificationOptions = {},
+) {
+  const lookup = getSanctumTokenLookup(credential);
+  if (lookup === null) return null;
+
+  return withReadDatabase(async (database) => {
+    const key = lookup.tokenId === null ? lookup.hash : databaseId(lookup.tokenId, database.dialect);
+    if (key === null) return null;
+    const rows = await database.all(`SELECT CAST(id AS CHAR) AS id, tokenable_type,
+      CAST(tokenable_id AS CHAR) AS tokenable_id, token, abilities, created_at, expires_at
+      FROM personal_access_tokens WHERE ${lookup.tokenId === null ? "token" : "id"} = ? LIMIT 1`, [key]);
+    const candidate = tokenRecord(rows[0]);
+    if (candidate === null || databaseId(candidate.id, database.dialect) === null) return null;
+
+    const ownerKey = databaseId(candidate.tokenable_id, database.dialect);
+    let ownerExists = false;
+    if (candidate.tokenable_type === "Modules\\Core\\Models\\User" && ownerKey !== null) {
+      const owners = await database.all("SELECT 1 AS present FROM users WHERE id = ? LIMIT 1", [ownerKey]);
+      ownerExists = owners.length !== 0;
+    }
+
+    return verifySanctumPersonalToken(credential, {
+      findById: () => candidate,
+      findByHash: () => candidate,
+      hasUser: () => ownerExists,
+    }, options);
+  });
+}

@@ -11,10 +11,16 @@ Les workers reutiliseront les services appropries sans executer un serveur Next.
 Ne pas importer cette couche dans des Client Components ; utiliser `server-only`
 dans les futurs modules d'acces aux secrets ou a la base.
 
-`professions.ts` lit la base SQLite de recette via better-sqlite3, en lecture seule.
+`professions.ts` lit la base de recette SQLite/MySQL en lecture seule.
 `public-references.ts` porte les trois autres referentiels et leur serialisation.
-`sqlite.ts` gere la connexion et une transaction de lecture pour des comptes et
-relations coherents. Les requetes selectionnent les champs necessaires sans SELECT *.
+`database.ts` expose les lectures asynchrones communes ; `sqlite.ts` conserve
+l'ouverture SQLite et l'adaptateur historique. MySQL utilise mysql2 avec
+`dateStrings`, `supportBigNumbers`, `bigNumberStrings`, fuseau UTC et snapshot
+`REPEATABLE READ`, `READ ONLY` pour des comptes et relations coherents.
+Les requetes selectionnent les champs necessaires sans SELECT *.
+Le tri textuel MySQL explicite `BINARY` conserve l'ordre UTF-8 SQLite malgre
+la collation generale du serveur XAMPP. Les quatre handlers publics attendent
+les services asynchrones sans changer les contrats HTTP.
 Le handler n'initialise ni schema ni donnees. Les scripts de recette sont separes.
 Ni ORM, ni queue, ni session ou route d'authentification ne sont configures a ce stade.
 Leur choix depend du schema effectif et de la strategie de compatibilite Sanctum.
@@ -22,4 +28,15 @@ Leur choix depend du schema effectif et de la strategie de compatibilite Sanctum
 `auth/sanctum.ts` verifie les jetons personnels sans dependance SQL.
 `auth/sanctum-sqlite.ts` branche le verificateur aux tables tokens/users en lecture
 seule, sans retourner de donnees privees ni effectuer les effets d'activite du
-Guard Laravel. Aucune route protegee ne l'utilise encore.
+Guard Laravel. Il reste une reference de parite pour `auth/sanctum-database.ts`,
+le nouvel adaptateur commun aux deux moteurs. IDs Sanctum conserves en chaines,
+avec bornes propres a chaque moteur, sans lecture des mots de passe.
+Aucune route protegee ou d'authentification ne les utilise encore.
+
+La recette par defaut cible MySQL local `ndolo_next_recipe`. Les migrations et
+seeds restent des scripts explicites hors runtime, limites au loopback ; le DDL
+n'est pas atomique et aucun DROP/reseed destructif n'est automatique. Les fixtures
+profiles/churches/users sont minimales, pas des migrations metier completes ;
+aucun user/token n'est peuple par le seed public.
+Voir [le guide MySQL](../../docs/mysql-migration.md) pour l'initialisation SQLite
+prealable, les checksums, les secrets et la verification MySQL separee en attente.

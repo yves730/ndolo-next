@@ -3,10 +3,10 @@ import { listDenominations } from "@/server/public-references";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export function GET() {
+export async function GET() {
   const headers = { "Cache-Control": "no-store" };
   try {
-    return Response.json({ success: true, data: listDenominations() }, { headers });
+    return Response.json({ success: true, data: await listDenominations() }, { headers });
   } catch {
     console.error("Denominations reference data unavailable");
     return Response.json(

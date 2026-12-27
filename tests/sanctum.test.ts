@@ -2,8 +2,13 @@ import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/database", () => ({ withReadDatabase: vi.fn() }));
+
+import { withReadDatabase, type ReadDatabase } from "@/server/database";
+import { verifyDatabaseSanctumPersonalToken } from "@/server/auth/sanctum-database";
 
 import {
+  getSanctumTokenLookup,
   tokenCan,
   verifySanctumPersonalToken,
   type SanctumTokenRecord,
@@ -33,11 +38,124 @@ beforeEach(() => {
   };
 });
 
+describe.each(["sqlite", "mysql"] as const)("async Sanctum adapter (%s), synthetic records only", (dialect) => {
+  let all: ReturnType<typeof vi.fn<ReadDatabase["all"]>>;
+
+  beforeEach(() => {
+    all = vi.fn<ReadDatabase["all"]>();
+    all.mockResolvedValueOnce([record]).mockResolvedValueOnce([{ present: 1 }]);
+    vi.mocked(withReadDatabase).mockImplementation((read) => read({ dialect, all: all as ReadDatabase["all"] }));
+  });
+
+  it("matches the synchronous identity using explicit projections and exact bound IDs", async () => {
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toEqual(verify());
+    expect(all).toHaveBeenNthCalledWith(1, expect.stringContaining("CAST(id AS CHAR) AS id"), [
+      dialect === "sqlite" ? BigInt(101) : "101",
+    ]);
+    expect(all.mock.calls[0][0]).toContain("CAST(tokenable_id AS CHAR) AS tokenable_id");
+    expect(all.mock.calls[0][0]).not.toMatch(/SELECT\s+\*|password|phone_verification_code/i);
+    expect(all).toHaveBeenNthCalledWith(2, "SELECT 1 AS present FROM users WHERE id = ? LIMIT 1", [
+      dialect === "sqlite" ? BigInt(501) : "501",
+    ]);
+  });
+
+  it("shares bare-token hash lookup and leading-zero parsing", async () => {
+    expect(await verifyDatabaseSanctumPersonalToken(plaintext, { now })).toEqual(verify());
+    expect(all).toHaveBeenNthCalledWith(1, expect.stringContaining("WHERE token = ?"), [record.token]);
+    all.mockResolvedValueOnce([record]).mockResolvedValueOnce([{ present: 1 }]);
+    expect(await verifyDatabaseSanctumPersonalToken(`000101|${plaintext}`, { now })).toEqual(verify());
+  });
+
+  it("rejects malformed credentials before opening a database", async () => {
+    vi.mocked(withReadDatabase).mockClear();
+    expect(await verifyDatabaseSanctumPersonalToken("101|0", { now })).toBeNull();
+    expect(withReadDatabase).not.toHaveBeenCalled();
+    expect(all).not.toHaveBeenCalled();
+  });
+
+  it("preserves the dialect maximum token and owner IDs", async () => {
+    const id = dialect === "sqlite" ? "9223372036854775807" : "18446744073709551615";
+    record.id = id;
+    record.tokenable_id = id;
+    expect(await verifyDatabaseSanctumPersonalToken(`${id}|${plaintext}`, { now })).toEqual({
+      tokenId: id, userId: id, abilities: ["*"],
+    });
+    expect(all.mock.calls[0][1]).toEqual([dialect === "sqlite" ? BigInt(id) : id]);
+    expect(all.mock.calls[1][1]).toEqual([dialect === "sqlite" ? BigInt(id) : id]);
+  });
+
+  it("rejects token lookup IDs above the dialect maximum without querying", async () => {
+    const id = dialect === "sqlite" ? "9223372036854775808" : "18446744073709551616";
+    expect(await verifyDatabaseSanctumPersonalToken(`${id}|${plaintext}`, { now })).toBeNull();
+    expect(all).not.toHaveBeenCalled();
+  });
+
+  it("rejects an out-of-range owner without querying users", async () => {
+    record.tokenable_id = dialect === "sqlite" ? "9223372036854775808" : "18446744073709551616";
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+    expect(all).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not fetch an owner from an unknown polymorphic namespace", async () => {
+    record.tokenable_type = "App\\Models\\User";
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+    expect(all).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["hash", "expiry", "abilities", "id", "owner"])("retains core rejection of invalid %s", async (field) => {
+    if (field === "hash") record.token = "a".repeat(64);
+    if (field === "expiry") record.expires_at = "2026-01-01 00:00:00";
+    if (field === "abilities") record.abilities = '["read",42]';
+    if (field === "id") record.id = "102";
+    if (field === "owner") record.tokenable_id = "-1";
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+  });
+
+  it("rejects missing tokens and orphaned owners", async () => {
+    all.mockReset().mockResolvedValueOnce([]);
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+    expect(all).toHaveBeenCalledTimes(1);
+    all.mockResolvedValueOnce([record]).mockResolvedValueOnce([]);
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+  });
+
+  it.each(["id", "tokenable_id", "token", "abilities", "created_at", "expires_at"])(
+    "reports incompatible storage shapes for %s",
+    async (field) => {
+      all.mockReset().mockResolvedValueOnce([{ ...record, [field]: 42 }]);
+      await expect(verifyDatabaseSanctumPersonalToken(credential, { now })).rejects.toThrow("Incompatible Sanctum token storage");
+      expect(all).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([1, 2])("propagates SQL failure on query %s", async (query) => {
+    all.mockReset();
+    if (query === 2) all.mockResolvedValueOnce([record]);
+    all.mockRejectedValueOnce(new Error("synthetic SQL failure"));
+    await expect(verifyDatabaseSanctumPersonalToken(credential, { now })).rejects.toThrow("synthetic SQL failure");
+  });
+});
+
 function verify(value = credential, expirationMinutes: number | null = null) {
   return verifySanctumPersonalToken(value, repository, { now, expirationMinutes });
 }
 
 describe("Sanctum personal-token interoperability, synthetic records only", () => {
+  it("shares canonical ID and bare-token lookup parsing with database adapters", () => {
+    expect(getSanctumTokenLookup(`000101|${plaintext}`)).toEqual({ tokenId: "101", hash: record.token });
+    expect(getSanctumTokenLookup(plaintext)).toEqual({ tokenId: null, hash: record.token });
+    const secret = "synthetic-prefix|synthetic-secret";
+    expect(getSanctumTokenLookup(`101|${secret}`)).toEqual({
+      tokenId: "101",
+      hash: createHash("sha256").update(secret).digest("hex"),
+    });
+  });
+
+  it.each(["", "0", "101|", "101|0", "bad|secret", "|secret", "-101|secret", "101\n|secret"])(
+    "does not produce a lookup for malformed credentials (%s)",
+    (value) => expect(getSanctumTokenLookup(value)).toBeNull(),
+  );
+
   it("keeps token and user identities separate and never returns credential/hash", () => {
     expect(verify()).toEqual({ tokenId: "101", userId: "501", abilities: ["*"] });
     expect(repository.findById).toHaveBeenCalledWith("101");

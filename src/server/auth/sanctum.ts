@@ -44,11 +44,9 @@ function timestampMicros(value: string): bigint | null {
   return BigInt(date.getTime()) * BigInt(1000) + BigInt((parts[3] ?? "").padEnd(6, "0"));
 }
 
-export function verifySanctumPersonalToken(
+export function getSanctumTokenLookup(
   credential: string,
-  repository: SanctumTokenRepository,
-  options: SanctumVerificationOptions = {},
-): SanctumIdentity | null {
+): { tokenId: string | null; hash: string } | null {
   if (credential === "" || credential === "0") return null;
 
   const delimiter = credential.indexOf("|");
@@ -60,10 +58,21 @@ export function verifySanctumPersonalToken(
     if (expectedId === null || plaintext === "" || plaintext === "0") return null;
   }
 
-  const digest = createHash("sha256").update(plaintext, "utf8").digest();
+  return { tokenId: expectedId, hash: createHash("sha256").update(plaintext, "utf8").digest("hex") };
+}
+
+export function verifySanctumPersonalToken(
+  credential: string,
+  repository: SanctumTokenRepository,
+  options: SanctumVerificationOptions = {},
+): SanctumIdentity | null {
+  const lookup = getSanctumTokenLookup(credential);
+  if (lookup === null) return null;
+  const expectedId = lookup.tokenId;
+  const digest = Buffer.from(lookup.hash, "hex");
   const record = expectedId !== null
     ? repository.findById(expectedId)
-    : repository.findByHash(digest.toString("hex"));
+    : repository.findByHash(lookup.hash);
   if (!record || record.token.length !== 64 || !/^[a-f0-9]{64}$/.test(record.token)) return null;
   if (!timingSafeEqual(Buffer.from(record.token, "hex"), digest)) return null;
 

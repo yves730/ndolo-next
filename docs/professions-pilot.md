@@ -2,11 +2,14 @@
 
 ## Statut
 
-Handler Next.js implemente avec une connexion SQLite en lecture seule.
+Handler Next.js asynchrone implemente avec un acces SQLite/MySQL en lecture seule.
 Le contrat de succes est derive des sources Laravel ; la comparaison HTTP avec
 Laravel et la recette mobile restent a effectuer. La base de recette contient
 uniquement des donnees synthetiques et ne reproduit pas le schema complet Laravel.
-PHP n'est pas disponible sur cette machine au moment de ce lot.
+Lors du lot SQLite initial, PHP etait indisponible. PHP 8.3.37 est maintenant
+present dans `C:\xampp\php\php.exe`, mais `vendor` manque encore : l'execution
+Laravel et la parite runtime restent non verifiees. La recette par defaut cible
+MySQL local ; voir [initialisation et garde-fous](mysql-migration.md).
 
 Le contrat lisible par les outils est [OpenAPI](../contracts/openapi.json).
 Il reference le [schema JSON de reponse](../contracts/professions-response.schema.json),
@@ -42,14 +45,16 @@ name chaine, avec timestamps optionnels non exposes par la resource Laravel.
 - ID entier positif, identique a l'ID stocke ; jamais regenere selon l'ordre.
 - name est une chaine conservee telle quelle, pas traduite ni normalisee au portage.
 - Une table vide donne data:[], pas 404 ni null.
-- Tri par name en SQL selon la collation de la base, pas un tri JavaScript ajoute.
+- Tri par name en SQL, pas un tri JavaScript ajoute. MySQL utilise `BINARY name`
+  pour conserver l'ordre UTF-8 binaire SQLite du pilote.
 - Pas de success, meta, timestamps ou champs du profil dans la reponse du pilote.
 
 Le schema impose la forme exacte de la resource pour detecter les derives. Il
 ne fixe pas de minLength sur name : le code et la migration ne prouvent pas cette
 contrainte pour les lignes existantes. La collation, l'ordre des noms equivalents
-et le comportement des IDs BIGINT au-dela des entiers surs JavaScript doivent
-etre examines sur le schema et les fixtures avant implementation SQL.
+et le comportement historique des IDs BIGINT doivent encore etre examines sur le
+schema effectif. Le pilote refuse les IDs hors precision sure JavaScript ; le
+driver MySQL les lit en chaines avant validation, sans arrondi silencieux.
 
 Exemple synthetique, sans correspondance garantie avec les IDs historiques :
 
@@ -102,8 +107,10 @@ pour valider localement ce contrat.
 
 1. Confirmer le moteur et le schema effectifs (DDL seulement). Le pilote SQLite
    ne prouve pas que l'instance Laravel deployee utilise effectivement SQLite.
-2. Lancer npm run db:recipe, puis npm run dev pour le pilote local.
-3. Rendre PHP/Laravel disponible en environnement isole sur les memes fixtures.
+2. Lancer `npm run db:recipe`, `npm run db:recipe:references`, puis
+   `npm run db:mysql:migrate` et `npm run db:mysql:recipe` avant `npm run dev`.
+   La copie des fixtures vers `ndolo_next_recipe` conserve les IDs.
+3. Installer les dependances Laravel manquantes en environnement isole sur les memes fixtures.
 4. Comparer statut, Content-Type, body exact, noms accentues, ordre, IDs discontinus,
    liste vide et panne SQL. Respecter les memes regles de collation.
 5. Verifier l'acces anonyme, puis documenter le traitement de last_seen_at.
@@ -111,10 +118,9 @@ pour valider localement ce contrat.
 
 Ne pas cocher "premier referentiel migre" dans le plan avant ces preuves.
 
-## Resultats locaux de ce lot
+## Observations historiques SQLite
 
-- npm run check : lint, typage, 29 tests et build de production reussis.
-- Huit tests d'integration sur fichiers SQLite reels, isoles et supprimes apres test.
+- Les controles et integrations du lot initial portaient sur SQLite, pas MySQL.
 - Serveur Next.js de production local : GET anonyme /api/v1/professions = 200,
   reponse des trois lignes de recette conforme, IDs 42/7/103 conserves.
 - Deuxieme serveur local avec fichier inexistant : 503 generique, no-store,
@@ -123,5 +129,10 @@ Ne pas cocher "premier referentiel migre" dans le plan avant ces preuves.
 - var/recipe.sqlite confirme ignore par Git.
 
 Ces observations portent sur les fixtures du pilote Next.js, pas sur la base
-historique. PHP manque localement : parite Laravel, collation historique,
-versions mobiles distribuees et effets d'activite ne sont pas encore valides.
+historique. Parite Laravel, collation historique, versions mobiles distribuees
+et effets d'activite ne sont pas encore valides.
+
+Pour le nouveau lot, executer `npm run check` (sans serveur externe) et
+`npm run test:mysql` (serveur local reel, bases uniques `ndolo_next_test_*`
+nettoyees uniquement par leurs tests). Comparaison SQLite/MySQL, recette live
+MariaDB et CI MySQL 8.4 restent a consigner ; aucun resultat nouveau n'est affirme.

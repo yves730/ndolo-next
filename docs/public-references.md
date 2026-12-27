@@ -1,9 +1,10 @@
-# Referentiels publics SQLite
+# Referentiels publics SQLite/MySQL
 
 ## Portee et contrat
 
 Contrats derives statiquement des sources Laravel, sans parite runtime demontree :
-PHP et `vendor` sont indisponibles. La fixture SQLite locale ne confirme ni le
+PHP 8.3.37 est maintenant disponible via `C:\xampp\php\php.exe`, mais `vendor`
+Laravel reste absent. Les fixtures SQLite/MySQL locales ne confirment ni le
 schema ni le contenu de la base deployee. Aucun secret, fichier env, binaire de
 base ou dump n'est necessaire a cette analyse.
 
@@ -64,8 +65,9 @@ sont des chaines non nulles. Les indicateurs `is_active` sont des booleens.
 
 Les dates suivent la definition reutilisable `timestamp` : `null` ou chaine UTC
 `YYYY-MM-DDTHH:mm:ss.ffffffZ`, exactement six chiffres de microsecondes.
-L'implementation SQLite suppose UTC pour les valeurs sans fuseau et
-completer les fractions a six chiffres. C'est une hypothese de normalisation,
+La serialisation commune suppose UTC pour les valeurs sans fuseau et
+complete les fractions a six chiffres. MySQL conserve les dates comme chaines
+avec `dateStrings` et une session UTC. C'est une hypothese de normalisation,
 pas une verification du fuseau Laravel ni de sa serialisation brute. Les
 ressources appellent `toISOString()` pour les dates explicites :
 `../RaiNdolo/Modules/Profile/app/Http/Resources/InterestResource.php:22` et
@@ -81,15 +83,24 @@ des interets et traits retournent HTTP 500 avec le message d'exception dans
 `error` (sources citees ci-dessus, lignes 25-30). Le controller des denominations
 ne definit pas de gestion d'erreur locale.
 
-La seule cible d'extension est `var/recipe.sqlite`, via
+La cible d'extension SQLite reste `var/recipe.sqlite`, via
 `npm run db:recipe:references`. Le script verifie l'identite de la recette connue
 avant d'ajouter les tables et fixtures dans une transaction. Il refuse un fichier
 inconnu, ignore DB_DATABASE/DB_URL et ne rejoue pas une extension deja appliquee.
 Les trois professions existantes restent intactes. Les tables minimales churches
 et profiles ne servent qu'aux compteurs synthetiques, pas aux futures API protegees.
 
-Les lecteurs utilisent une transaction SQLite en lecture seule pour eviter des
-comptes et pratiques issus de vues differentes de la base. Les dates impossibles
+La recette actuelle utilise ensuite `npm run db:mysql:migrate` et
+`npm run db:mysql:recipe` pour la seule base locale `ndolo_next_recipe`.
+Les huit tables publiques sont copiees avec IDs conserves ; users et tokens ne
+sont pas peuples. Voir le [guide MySQL](mysql-migration.md) pour les controles de
+checksum, refus des donnees inconnues/non vides et limites du DDL non atomique.
+
+Les lecteurs asynchrones utilisent `src/server/database.ts` : transaction SQLite
+en lecture seule ou snapshot MySQL `REPEATABLE READ`, `READ ONLY` pour eviter des
+comptes et pratiques issus de vues differentes de la base. Les tris textuels MySQL
+emploient `BINARY` pour conserver l'ordre UTF-8 SQLite, sans heriter de la collation
+generale XAMPP. Aucun contrat HTTP n'est change. Les dates impossibles
 sont refusees, pas normalisees silencieusement (exemple : 30 fevrier).
 
 ## Verification et suite
@@ -97,13 +108,17 @@ sont refusees, pas normalisees silencieusement (exemple : 30 fevrier).
 Les tests utilisent de vrais fichiers SQLite temporaires. Ils couvrent forme des
 schemas, tris, filtres, nulls, microsecondes, emoji, pratiques/pivot, comptes de
 relations supprimees, succes vide, acces lecture seule et erreurs de stockage.
-Verification apres alignement configuration : lint, typage, 64 tests et build de production reussis.
+Observations historiques du lot SQLite, pas validation du nouveau lot MySQL :
 L'extension de recette a ete executee puis relancee sans changement. Les appels
 HTTP sur le serveur de production local ont renvoye 200 et des schemas valides
 pour les trois routes ; le pilote professions est reste inchange.
 
+Pour l'etat courant, executer `npm run check` sans serveur externe, puis
+`npm run test:mysql` sur bases locales temporaires uniques `ndolo_next_test_*`.
+Les resultats MySQL/MariaDB restent a consigner ; la CI MySQL 8.4 est prevue.
+
 Cela ne prouve ni la parite HTTP Laravel, ni un fonctionnement sur un mobile
-publie. Etapes suivantes : disponibilite PHP/vendor en recette, comparaison des
-memes fixtures (notamment dates/pratiques brutes), puis etude des jetons Sanctum
+publie. Etapes suivantes : restaurer les dependances vendor en recette, comparaison des
+memes fixtures (notamment dates/pratiques brutes), puis validation des jetons Sanctum
 avant toute migration des routes protegees. Ne pas connecter directement une
 base historique au pilote pour contourner cette validation.

@@ -9,19 +9,22 @@ Le plan de reference est dans [docs/migration-plan.md](docs/migration-plan.md).
 La [matrice de compatibilite](docs/api-compatibility.md) recoupe les contrats
 Laravel/mobile. Le [pilote professions](docs/professions-pilot.md) dispose d'un
 [contrat OpenAPI](contracts/openapi.json) et d'un schema JSON teste sur des
-exemples synthetiques. Son endpoint Next.js lit une base SQLite de recette
-separee ; la comparaison avec Laravel reste a effectuer.
+exemples synthetiques. Son endpoint Next.js lit une base MySQL de recette
+separee ; SQLite reste disponible pour les comparaisons differentielles.
+La comparaison avec Laravel reste a effectuer.
 Les [autres referentiels publics](docs/public-references.md) disposent aussi de
-leurs routes SQLite : interets, traits de personnalite et denominations.
+leurs routes sur les deux moteurs : interets, traits de personnalite et denominations.
 Le [lot Sanctum](docs/sanctum-compatibility.md) comporte un verificateur et un
-adaptateur SQLite testes sur jetons synthetiques ; aucune route d'authentification
-n'est encore exposee. Le schema des tests d'auth est separe de la recette publique.
+adaptateur SQLite testes sur jetons synthetiques, ainsi qu'un adaptateur commun
+SQLite/MySQL ; aucune route d'authentification n'est encore exposee. Aucun compte
+ni jeton n'est peuple dans la recette publique.
+Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
 
 - App Router, TypeScript strict, ESLint et Vitest.
 - Une page technique non indexable et `GET /api/health`.
-- `GET /api/v1/professions` connecte a SQLite en lecture seule.
+- `GET /api/v1/professions` connecte en lecture seule a MySQL ou SQLite.
 - `GET /api/v1/interests`, `/api/v1/personality-traits` et `/api/v1/denominations`
   avec leurs enveloppes et champs propres, pas une liste id/name generique.
 - Pilote local uniquement, aucune connexion a la production.
@@ -34,11 +37,19 @@ Node.js 22.12+ dans la branche 22 LTS, ou Node.js 24 LTS. La version locale de
 reference figure dans `.node-version`. npm est utilise et les dependances sont
 verrouillees dans `package-lock.json`.
 
+Pour la recette par defaut, demarrer MySQL/MariaDB XAMPP avant les commandes SQL.
+Le serveur local identifie est MariaDB 10.11.19 a `127.0.0.1:3306`, compte `root`
+sans mot de passe. Cette configuration est exclusivement locale, jamais de production.
+PHP 8.3.37 est disponible via `C:\xampp\php\php.exe`, mais `vendor` Laravel
+reste absent et la parite d'execution Laravel n'est pas verifiee.
+
 ```sh
 npm ci
 node -e "require('node:fs').copyFileSync('.env.example', '.env.local', require('node:fs').constants.COPYFILE_EXCL)"
 npm run db:recipe
 npm run db:recipe:references
+npm run db:mysql:migrate
+npm run db:mysql:recipe
 npm run dev
 ```
 
@@ -58,7 +69,20 @@ separement. `test:watch` lance les tests en continu.
 Les tests de contrat locaux valident une forme JSON, pas une API historique en
 fonctionnement. Aucune base ou requete production n'est necessaire pour les lancer.
 Les tests d'integration creent leurs propres bases SQLite temporaires et les
-suppriment ensuite ; ils ne dependent pas du seed de recette.
+suppriment ensuite ; ils ne dependent pas du seed de recette. `npm run check`
+ne requiert pas de serveur SQL externe.
+
+```sh
+npm run test:mysql
+```
+
+Cette verification separee requiert le serveur local et les droits de creation
+de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
+ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
+Verification locale : 200 tests sans serveur externe, 20 tests d'integration
+MariaDB, lint, typage et build reussis. Les quatre GET ont aussi ete verifies en
+HTTP sur le serveur Next.js de production local. Voir le guide MySQL pour la
+portee exacte ; cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
 
 ESLint 9 est temporairement verrouille : les plugins import/accessibilite/React
 de `eslint-config-next` ne declarent pas encore la compatibilite ESLint 10.
@@ -86,28 +110,32 @@ Une variable `NEXT_PUBLIC_` est publique : ne jamais y placer de secret.
 `npm run db:recipe` cree uniquement `var/recipe.sqlite` avec trois professions
 synthetiques. Si le fichier existe, il reste inchange. Il ne s'agit pas d'une
 copie de la base Laravel. Le fichier et les journaux SQLite sont ignores par Git.
-Le handler ouvre ce fichier en lecture seule et refuse de le creer implicitement.
-`DB_CONNECTION` vaut `sqlite` par defaut. `DB_DATABASE` accepte un chemin relatif
-au projet ou absolu ; sans valeur, le fichier par defaut est
-`database/database.sqlite`, comme dans Laravel mais dans ce nouveau projet.
-`.env.example` selectionne explicitement `var/recipe.sqlite` pour la recette.
-`DB_FOREIGN_KEYS` est actif par defaut et accepte true/false ou 1/0.
-Une autre connexion ou une `DB_URL` non vide est refusee, pas ignoree.
-L'ancienne variable de pilote DATABASE_SQLITE_PATH n'est plus utilisee.
+Les lecteurs SQLite ouvrent ce fichier en lecture seule et refusent de le creer
+implicitement. `.env.example` et la configuration locale actuelle selectionnent
+`DB_CONNECTION=mysql`, `DB_DATABASE=ndolo_next_recipe` avec les valeurs XAMPP
+ci-dessus. Ne pas ecraser un `.env.local` existant pour changer de moteur.
+
+Le runtime commun `src/server/database.ts` utilise `mysql2` et un snapshot
+`REPEATABLE READ`, `READ ONLY`. Les quatre routes publiques sont asynchrones,
+sans changement de contrat HTTP. L'ajout de MySQL exige bien du SQL, un driver
+et des migrations, pas seulement une variable de configuration.
+
+Pour SQLite, selectionner explicitement `DB_CONNECTION=sqlite` et
+`DB_DATABASE=var/recipe.sqlite`. Le fallback du code sans configuration reste
+SQLite avec `database/database.sqlite`, pas le choix de la recette actuelle.
+`DB_FOREIGN_KEYS` est actif par defaut (true/false ou 1/0). `better-sqlite3`
+reste un module natif exigeant un binaire compatible ou des outils de compilation.
+`DB_URL` n'est pas supportee : ne pas la definir. Les autres moteurs sont refuses.
+L'ancienne variable DATABASE_SQLITE_PATH n'est plus utilisee.
+
 Une base absente ou invalide produit HTTP 503 sans details internes, jamais
 une fausse liste vide. Ne pas pointer ce pilote vers une base de production.
-
-Le pilote utilise `better-sqlite3`, module natif Node.js. L'installation requiert
-un binaire compatible ou les outils de compilation de la plateforme. En deploiement,
-monter la base sur un stockage persistant externe au build ; ne pas la traiter
-comme un fichier statique de l'application. Le choix de SQLite en production
-reste a qualifier avec l'hebergement et la concurrence attendue.
-
-Cette equivalence porte sur moteur, noms de variables, chemin par defaut et
-activation des cles etrangeres. Elle ne copie ni la base historique ni les pilotes
-PHP. Le delai local d'attente reste explicitement borne a 1000 ms ; journal et
-synchronisation ne sont pas forces. Sessions/cache/queues en base Laravel ne
-sont pas encore migres. La configuration du serveur deploye reste inconnue.
+Les scripts MySQL ciblent uniquement la base locale dediee ; aucun DROP ou
+deploiement/migration automatique n'est prevu. Le DDL MySQL n'est pas atomique.
+Les details de checksum, verrouillage et reprise manuelle sont dans le
+[guide MySQL](docs/mysql-migration.md). SSL/TLS et compte a privileges minimaux
+restent a qualifier avant production. Le moteur de production est inconnu ;
+sessions/cache/queues Laravel ne sont pas migres.
 
 `npm run db:recipe:references` ajoute les referentiels et leurs relations minimales
 dans le seul fichier de recette. Il verifie que ce fichier correspond a la recette
@@ -125,5 +153,7 @@ distant, push ou deploiement n'est necessaire pour utiliser ce socle.
 Avant la premiere publication : revoir les fichiers, executer `npm run check`,
 choisir le depot distant et autoriser explicitement le commit et le push.
 
-La CI GitHub Actions fournie execute les memes controles sur pull request et push.
-Elle ne deploie rien et n'utilise aucun secret de production.
+La CI GitHub Actions du socle execute les controles sur pull request et push.
+Un job MySQL 8.4 est ajoute pour la verification separee ; son execution et ses
+resultats restent a confirmer. La CI ne deploie rien et n'utilise aucun secret
+de production.

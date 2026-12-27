@@ -2,16 +2,19 @@
 
 ## Statut et limites
 
-Verificateur serveur et adaptateur SQLite testes sur des jetons synthetiques uniquement.
+Verificateur serveur et adaptateur SQLite testes sur des jetons synthetiques uniquement
+dans le lot historique publie au commit `5448ad6`. Un adaptateur commun
+SQLite/MySQL est maintenant ajoute ; sa verification live reste a consigner.
 Aucune route protegee, connexion, creation/revocation de jeton, session cookie
 ou lecture d'utilisateur historique n'est activee dans ce lot. Le module n'est
 pas branche aux routes publiques et ne constitue pas une migration de l'auth.
 Il ne remplace ni la verification des mots de passe ni les regles metier d'acces.
 
-Verification locale : 58 tests unitaires du verificateur et 27 tests d'integration
-SQLite, 149 tests au total,
-lint, typage et build de production reussis. Aucun token reel ni acces reseau
-d'authentification n'est utilise par ces tests.
+Les observations de verification du lot historique concernent SQLite, pas la
+nouvelle integration MySQL. Aucun token reel ni acces reseau d'authentification
+n'est utilise par les tests historiques. Pour le lot courant, executer
+`npm run check` puis la suite separee `npm run test:mysql` ; aucun resultat
+MySQL/MariaDB ni CI MySQL 8.4 n'est encore affirme ici.
 
 Le depot verrouille laravel/sanctum v4.5.0, commit
 `a8f7ef1bd5f8b78159effa1ffae851b0dc72cd8b` (composer.lock).
@@ -22,7 +25,9 @@ commentaires du projet :
 - [Guard](https://github.com/laravel/sanctum/blob/a8f7ef1bd5f8b78159effa1ffae851b0dc72cd8b/src/Guard.php)
 - [HasApiTokens](https://github.com/laravel/sanctum/blob/a8f7ef1bd5f8b78159effa1ffae851b0dc72cd8b/src/HasApiTokens.php)
 
-L'execution PHP et les personnalisations du serveur deploye restent non verifiees.
+PHP 8.3.37 est disponible via `C:\xampp\php\php.exe`, mais `vendor` Laravel
+reste absent. L'execution Laravel et les personnalisations du serveur deploye
+restent non verifiees.
 
 ## Contrat interne du verificateur
 
@@ -51,13 +56,16 @@ sans nouvel algorithme de mot de passe ou de signature.
 
 Les tests unitaires utilisent des repositories en memoire. Les tests d'integration
 utilisent des fichiers SQLite temporaires avec users et personal_access_tokens.
-Aucune de ces tables n'est ajoutee a la recette publique ; ses profils minimaux
-ne peuvent pas servir de schema d'authentification.
+Ces tests SQLite ne peuplent pas la recette publique. La migration MySQL cree
+des tables users/tokens minimales mais le seed public ne les peuple pas ;
+ses profils minimaux ne peuvent pas servir de schema d'authentification.
 
 ## Adaptateur SQLite
 
 `src/server/auth/sanctum-sqlite.ts` ouvre une connexion par appel via la
-configuration DB_CONNECTION/DB_DATABASE et une transaction de lecture seule.
+configuration DB_CONNECTION/DB_DATABASE SQLite et une transaction de lecture seule.
+Il est conserve pour la parite avec le nouvel adaptateur commun ; il ne lit pas
+une configuration MySQL comme si elle etait SQLite.
 Le resultat est toujours une identite interne, jamais une ligne utilisateur.
 
 - Recherche du jeton par ID ou hash avec parametres lies.
@@ -109,12 +117,25 @@ des utilisateurs. Les donnees historiques et l'execution Laravel restent non ver
 Aucun nouveau filtre banni/actif/verifie n'est ajoute silencieusement dans le
 verificateur. Les decisions de droits metier restent a documenter et tester.
 
-## Passage futur a MySQL
+## Adaptateur commun SQLite/MySQL
 
 Le contrat HTTP doit rester identique : routes, methodes, bodies et reponses.
-MySQL necessitera un driver/adaptateur et des migrations propres, pas seulement
-une autre valeur DB_CONNECTION. Les appels SQL pourront devenir asynchrones ;
-cela reste une modification interne, pas une nouvelle API mobile.
-Tester dates/fuseaux, collation, contraintes, transactions et IDs BIGINT sous
-forme de chaines. Le maximum INTEGER signe SQLite ne doit pas devenir une limite
-artificielle d'un futur adaptateur MySQL. Aucun support MySQL n'est actif ici.
+MySQL exige un driver/adaptateur et des migrations propres, pas seulement une
+autre valeur DB_CONNECTION. `auth/sanctum-database.ts` utilise maintenant
+`database.ts` avec des appels asynchrones sur les deux moteurs : snapshot commun
+en lecture seule, projections explicites et verification de l'existence du owner.
+Il ne lit ni mot de passe ni profil et ne met a jour aucun champ d'activite.
+
+Les IDs sont lus et conserves comme chaines : maximum signe SQLite
+`9223372036854775807`, maximum unsigned MySQL `18446744073709551615`.
+Le driver mysql2 garde BIGINT et dates en chaines, avec fuseau UTC et transaction
+`REPEATABLE READ`, `READ ONLY`. Les erreurs SQL restent des erreurs de stockage,
+pas des identifiants invalides. Aucune route d'authentification n'est ajoutee.
+
+Voir le [guide MySQL](mysql-migration.md) : schema local uniquement, users/tokens
+non peuples, profils/eglises/users minimaux et non migres integralement.
+La suite `test:mysql` utilise des bases temporaires uniques `ndolo_next_test_*`
+et ne doit nettoyer que ses propres bases. Dates/fuseaux, collation, contraintes,
+revocation et IDs longs demandent encore des preuves sur le moteur reel ; les
+resultats locaux MariaDB et CI MySQL 8.4 restent a consigner. Cette integration
+ne valide ni les tokens historiques ni les effets du Guard Laravel.

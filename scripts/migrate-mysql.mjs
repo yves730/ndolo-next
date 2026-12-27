@@ -1,0 +1,105 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import nextEnv from "@next/env";
+import { createConnection } from "mysql2/promise";
+import { mysqlConfig } from "./mysql-config.mjs";
+
+const { loadEnvConfig } = nextEnv;
+const lockName = "ndolo_next_recipe:pilot-v1";
+const migrationName = "001-reference-pilot";
+class RecipeError extends Error {}
+
+async function main() {
+  loadEnvConfig(process.cwd());
+  const config = mysqlConfig();
+  if (config.database !== "ndolo_next_recipe" || !["127.0.0.1", "::1", "localhost"].includes(config.host)) {
+    throw new RecipeError("Migration requires a loopback DB_HOST and DB_DATABASE=ndolo_next_recipe.");
+  }
+  const source = readFileSync(new URL("../migrations/mysql/001-reference-pilot.json", import.meta.url), "utf8");
+  const statements = JSON.parse(source);
+  if (!Array.isArray(statements) || statements.length === 0 || statements.some((sql) =>
+    typeof sql !== "string" || !/^CREATE TABLE [a-z_]+ \(/.test(sql))) {
+    throw new RecipeError("Invalid versioned migration file; no changes made.");
+  }
+  const checksum = createHash("sha256").update(source).digest("hex");
+  const connection = await createConnection({ ...config, database: undefined });
+  let locked = false;
+  let started = false;
+  let completed = 0;
+  try {
+    const [[lock]] = await connection.execute("SELECT GET_LOCK(?, 10) AS acquired", [lockName]);
+    if (Number(lock.acquired) !== 1) throw new RecipeError("Recipe database is locked; no changes made.");
+    locked = true;
+    await connection.query("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+    const [schemas] = await connection.execute(
+      "SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+      [config.database],
+    );
+    if (schemas.length && (schemas[0].charset !== "utf8mb4" || schemas[0].collation !== "utf8mb4_bin")) {
+      throw new RecipeError("Existing recipe database has incompatible charset/collation; left unchanged.");
+    }
+    if (!schemas.length) {
+      await connection.query("CREATE DATABASE `ndolo_next_recipe` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+    }
+    await connection.query("USE `ndolo_next_recipe`");
+    const [tables] = await connection.execute(
+      "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
+      [config.database],
+    );
+    const hasLog = tables.some((table) => table.name === "ndolo_migrations" && table.type === "BASE TABLE");
+    const [records] = hasLog
+      ? await connection.query("SELECT name, checksum, applied_at FROM ndolo_migrations ORDER BY name")
+      : [[]];
+    if (records.some((record) => record.name !== migrationName)) {
+      throw new RecipeError("Unknown migration history; database left unchanged.");
+    }
+    if (records.length) {
+      if (records.length !== 1 || records[0].checksum !== checksum) {
+        throw new RecipeError("Migration checksum mismatch; database left unchanged.");
+      }
+      if (records[0].applied_at === null) {
+        throw new RecipeError("PARTIAL DDL detected: migration was started but not completed. Manual review required; no automatic repair or drop.");
+      }
+      console.log("Migration checksum verified; already applied, skipped.");
+      return;
+    }
+    // Even empty unknown tables can belong to another application.
+    if (tables.some((table) => table.name !== "ndolo_migrations" || table.type !== "BASE TABLE" || table.engine !== "InnoDB")) {
+      throw new RecipeError("Unknown tables/views before first migration; database left unchanged.");
+    }
+    const [[objects]] = await connection.execute(
+      "SELECT (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ?) + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?) + (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?) AS total",
+      [config.database, config.database, config.database],
+    );
+    if (Number(objects.total) !== 0) throw new RecipeError("Unknown database objects; database left unchanged.");
+    if (!hasLog) {
+      await connection.query("CREATE TABLE ndolo_migrations (name VARCHAR(191) NOT NULL, checksum CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, started_at DATETIME(6) NOT NULL, applied_at DATETIME(6) NULL, PRIMARY KEY (name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+    }
+    // Persist intent before implicit-commit DDL. An interruption must not look unapplied.
+    await connection.execute("INSERT INTO ndolo_migrations (name, checksum, started_at) VALUES (?, ?, UTC_TIMESTAMP(6))", [migrationName, checksum]);
+    started = true;
+    for (const statement of statements) {
+      await connection.query(statement);
+      completed += 1;
+    }
+    await connection.execute("UPDATE ndolo_migrations SET applied_at = UTC_TIMESTAMP(6) WHERE name = ? AND checksum = ?", [migrationName, checksum]);
+    started = false;
+    console.log("Applied reference pilot migration. Public profiles/churches and auth tables are minimal fixtures, not production schemas.");
+  } catch (error) {
+    if (started) {
+      console.error(`PARTIAL DDL: ${completed}/${statements.length} statements completed. MySQL DDL implicitly commits; changes are NOT atomic. Manual review required. Nothing will be dropped or recreated.`);
+    }
+    throw error;
+  } finally {
+    try {
+      if (locked) await connection.execute("SELECT RELEASE_LOCK(?)", [lockName]);
+    } finally {
+      await connection.end();
+    }
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof RecipeError ? error.message : "MySQL migration failed. Check configuration, connectivity and schema manually; driver details suppressed to protect credentials.");
+  process.exitCode = 1;
+});

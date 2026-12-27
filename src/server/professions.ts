@@ -1,24 +1,25 @@
 import "server-only";
-import { withReadOnlyDatabase } from "./sqlite";
+import { withReadDatabase } from "./database";
 
-export function listProfessions(): { id: number; name: string }[] {
-  return withReadOnlyDatabase((database) => {
-    const professions = database
-      .prepare<[], { id: number; name: string }>(
-        "SELECT id, name FROM professions ORDER BY name ASC",
-      )
-      .all();
+export async function listProfessions(): Promise<{ id: number; name: string }[]> {
+  return withReadDatabase(async (database) => {
+    const professions = await database.all<{ id: unknown; name: unknown }>(
+      `SELECT id, name FROM professions ORDER BY ${database.dialect === "mysql" ? "BINARY name" : "name"} ASC`,
+    );
 
-    for (const profession of professions) {
+    return professions.map((profession) => {
+      const id = typeof profession.id === "string" && /^-?[0-9]+$/.exec(profession.id)?.[0] === profession.id
+        ? Number(profession.id)
+        : profession.id;
       if (
-        !Number.isSafeInteger(profession.id) ||
-        profession.id < 1 ||
+        typeof id !== "number" ||
+        !Number.isSafeInteger(id) ||
+        id < 1 ||
         typeof profession.name !== "string"
       ) {
         throw new Error("Invalid profession row");
       }
-    }
-
-    return professions;
+      return { id, name: profession.name };
+    });
   });
 }

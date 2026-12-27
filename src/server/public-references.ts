@@ -1,7 +1,10 @@
 import "server-only";
-import { withReadOnlyDatabase } from "./sqlite";
+import { withReadDatabase } from "./database";
 
 function integer(value: unknown, minimum = Number.MIN_SAFE_INTEGER): number {
+  if (typeof value === "string" && /^-?[0-9]+$/.exec(value)?.[0] === value) {
+    value = Number(value);
+  }
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
     throw new Error("Invalid reference integer");
   }
@@ -37,35 +40,37 @@ function timestamp(value: unknown): string | null {
 
 type Row = Record<string, unknown>;
 
-export function listInterests() {
-  return withReadOnlyDatabase((database) =>
-    database.prepare<[], Row>(
-      "SELECT id, name, category, icon, created_at FROM interests ORDER BY category ASC, name ASC",
-    ).all().map((row) => ({
+export async function listInterests() {
+  return withReadDatabase(async (database) => {
+    const rows = await database.all<Row>(
+      `SELECT id, name, category, icon, created_at FROM interests ORDER BY ${database.dialect === "mysql" ? "BINARY category ASC, BINARY name ASC" : "category ASC, name ASC"}`,
+    );
+    return rows.map((row) => ({
       id: integer(row.id, 1),
       name: text(row.name),
       category: text(row.category),
       icon: nullableText(row.icon),
       createdAt: timestamp(row.created_at),
-    })),
-  );
+    }));
+  });
 }
 
-export function listPersonalityTraits() {
-  return withReadOnlyDatabase((database) =>
-    database.prepare<[], Row>(
-      "SELECT id, label, emoji FROM personality_traits ORDER BY label ASC",
-    ).all().map((row) => ({
+export async function listPersonalityTraits() {
+  return withReadDatabase(async (database) => {
+    const rows = await database.all<Row>(
+      `SELECT id, label, emoji FROM personality_traits ORDER BY ${database.dialect === "mysql" ? "BINARY label" : "label"} ASC`,
+    );
+    return rows.map((row) => ({
       id: integer(row.id, 1),
       label: text(row.label),
       emoji: text(row.emoji),
-    })),
-  );
+    }));
+  });
 }
 
-export function listDenominations() {
-  return withReadOnlyDatabase((database) => {
-    const rows = database.prepare<[], Row>(`
+export async function listDenominations() {
+  return withReadDatabase(async (database) => {
+    const rows = await database.all<Row>(`
       SELECT d.id, d.name, d.slug, d.description, d.history, d.beliefs,
         d.logo, d.website, d.founded_year, d.founder, d.color, d.is_active,
         d.sort_order, d.created_at, d.updated_at,
@@ -75,10 +80,10 @@ export function listDenominations() {
         (SELECT COUNT(*) FROM churches c WHERE c.denomination_id = d.id AND c.deleted_at IS NULL AND c.is_verified = 1) AS verified_churches_count
       FROM denominations d
       WHERE d.is_active = 1 AND d.deleted_at IS NULL
-      ORDER BY d.sort_order ASC, d.name ASC
-    `).all();
+      ORDER BY d.sort_order ASC, ${database.dialect === "mysql" ? "BINARY d.name" : "d.name"} ASC
+    `);
 
-    const practices = database.prepare<[], Row>(`
+    const practiceRows = await database.all<Row>(`
       SELECT p.id, p.name, p.slug, p.description, p.category, p.tradition,
         p.color, p.icon, p.is_active, p.sort_order, p.created_at, p.updated_at,
         dp.denomination_id, dp.church_practice_id
@@ -86,7 +91,8 @@ export function listDenominations() {
       JOIN denomination_practices dp ON dp.church_practice_id = p.id
       JOIN denominations d ON d.id = dp.denomination_id
       WHERE d.is_active = 1 AND d.deleted_at IS NULL
-    `).all().map((row) => ({
+    `);
+    const practices = practiceRows.map((row) => ({
       id: integer(row.id, 1),
       name: text(row.name),
       slug: text(row.slug),

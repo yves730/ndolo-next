@@ -56,7 +56,7 @@ describe.each(endpoints)("SQLite public reference $path", (endpoint) => {
     expect(operation.security).toEqual([]);
     expect(reference).toBe(`./lookup-responses.schema.json#/$defs/${endpoint.definition}`);
     const validate = ajv.getSchema(`${schema.$id}#/$defs/${endpoint.definition}`)!;
-    const response = endpoint.get();
+    const response = await endpoint.get();
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toContain("application/json");
@@ -70,7 +70,7 @@ describe.each(endpoints)("SQLite public reference $path", (endpoint) => {
     // Remove dependants first; denomination foreign keys remain enabled.
     execute("DELETE FROM denomination_practices; DELETE FROM churches; DELETE FROM profiles;");
     execute(`DELETE FROM ${endpoint.table}`);
-    const response = endpoint.get();
+    const response = await endpoint.get();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ success: true, data: [] });
   });
@@ -87,7 +87,7 @@ describe.each(endpoints)("SQLite public reference $path", (endpoint) => {
       const target = endpoint.table === "denominations" ? 12 : endpoint.table === "interests" ? 42 : 7;
       execute(`UPDATE ${endpoint.table} SET id = 9007199254740992 WHERE id = ${target}`);
     }
-    const response = endpoint.get();
+    const response = await endpoint.get();
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
@@ -96,7 +96,7 @@ describe.each(endpoints)("SQLite public reference $path", (endpoint) => {
 });
 
 it("keeps inactive interests, orders category/name, preserves nulls and microseconds", async () => {
-  expect(await interests().json()).toEqual({ success: true, data: [
+  expect(await (await interests()).json()).toEqual({ success: true, data: [
     { id: 8, name: "Art", category: "culture", icon: "book", createdAt: null },
     { id: 42, name: "Lecture", category: "culture", icon: null, createdAt: "2026-01-02T03:04:05.123456Z" },
     { id: 71, name: "Course", category: "sport", icon: null, createdAt: null },
@@ -104,14 +104,14 @@ it("keeps inactive interests, orders category/name, preserves nulls and microsec
 });
 
 it("preserves trait emoji, IDs and label ordering without timestamps", async () => {
-  expect(await traits().json()).toEqual({ success: true, data: [
+  expect(await (await traits()).json()).toEqual({ success: true, data: [
     { id: 7, label: "Calme", emoji: "\ud83c\udf3f" },
     { id: 41, label: "Sociable", emoji: "\ud83d\ude0a" },
   ] });
 });
 
 it("filters and orders denominations, counts soft-deletes and preserves related practices", async () => {
-  const body = await denominations().json();
+  const body = await (await denominations()).json();
   expect(body.data.map((row: { id: number }) => row.id)).toEqual([12, 14, 30]);
   expect(body.data[0]).toMatchObject({ practices: [], description: null, created_at: null, total_members: 0 });
   const denomination = body.data[2];
@@ -131,10 +131,10 @@ it("filters and orders denominations, counts soft-deletes and preserves related 
 
 it("normalizes an explicitly zoned timestamp without losing microseconds", async () => {
   execute("UPDATE interests SET created_at = '2026-01-02T03:04:05.123456+02:00' WHERE id = 42");
-  expect((await interests().json()).data[1].createdAt).toBe("2026-01-02T01:04:05.123456Z");
+  expect((await (await interests()).json()).data[1].createdAt).toBe("2026-01-02T01:04:05.123456Z");
 });
 
-it.each(["invalid", "2026-02-30 03:04:05", "2025-02-29 03:04:05", "2026-01-02 24:00:00"])("rejects invalid date %s without returning partial success", (value) => {
+it.each(["invalid", "2026-02-30 03:04:05", "2025-02-29 03:04:05", "2026-01-02 24:00:00"])("rejects invalid date %s without returning partial success", async (value) => {
   const database = new Database(path);
   try {
     database.prepare("UPDATE interests SET created_at = ? WHERE id = 42").run(value);
@@ -142,12 +142,12 @@ it.each(["invalid", "2026-02-30 03:04:05", "2025-02-29 03:04:05", "2026-01-02 24
     database.close();
   }
   vi.spyOn(console, "error").mockImplementation(() => {});
-  expect(interests().status).toBe(503);
+  expect((await interests()).status).toBe(503);
 });
 
 it("accepts a real leap day", async () => {
   execute("UPDATE interests SET created_at = '2024-02-29 03:04:05' WHERE id = 42");
-  expect((await interests().json()).data[1].createdAt).toBe("2024-02-29T03:04:05.000000Z");
+  expect((await (await interests()).json()).data[1].createdAt).toBe("2024-02-29T03:04:05.000000Z");
 });
 
 it("uses genuinely read-only SQLite connections", () => {

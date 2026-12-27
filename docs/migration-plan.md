@@ -91,14 +91,26 @@ sur la production. Ne pas reproduire une faille au nom de la parite.
 
 ## Architecture cible
 
-Configuration SQLite alignee sur les variables Laravel : DB_CONNECTION (sqlite
-par defaut), DB_DATABASE (database/database.sqlite par defaut dans le nouveau
-projet) et DB_FOREIGN_KEYS (actif par defaut). La recette selectionne explicitement
-var/recipe.sqlite dans un fichier .env.local non versionne. DB_URL ou un autre
-moteur sont refuses a ce stade, pas ignores. Le depot Laravel fournit bien
+La recette locale selectionne maintenant MySQL via `.env.example` et `.env.local`
+non versionne : DB_CONNECTION=mysql, DB_DATABASE=ndolo_next_recipe, serveur
+XAMPP loopback. SQLite reste disponible pour les tests differentiels avec
+DB_DATABASE=var/recipe.sqlite et DB_FOREIGN_KEYS actif par defaut. Le fallback
+sans configuration reste sqlite/database/database.sqlite dans le nouveau projet.
+DB_URL et les moteurs autres que SQLite/MySQL ne sont pas supportes. Le depot Laravel fournit bien
 DB_CONNECTION=sqlite dans .env.example:23 ; aucun .env reel, cache config ou fichier
 SQLite historique n'est disponible localement pour confirmer le deploiement.
 Il n'y a pas de copie automatique des secrets, sessions, caches ou queues PHP.
+
+Le [lot MySQL local](mysql-migration.md) ajoute mysql2, des migrations versionnees
+et un acces asynchrone commun en lecture seule, sans modifier les contrats des
+quatre routes publiques. Migration et seed sont limites a ndolo_next_recipe sur
+loopback ; DDL non atomique, checksum et verrou, aucune suppression automatique.
+Le seed copie huit tables synthetiques depuis SQLite, pas les users/tokens.
+Profils, eglises et utilisateurs restent des schemas minimaux de fixtures.
+MariaDB 10.11.19 est identifie dans XAMPP ; sa recette live reste a verifier.
+PHP 8.3.37 est disponible dans C:\xampp\php\php.exe, mais vendor manque encore
+et aucune parite runtime Laravel n'est demontree. Le moteur de production reste
+inconnu ; ce choix de recette ne decide pas une bascule de production.
 
 Monolithe modulaire TypeScript. Next.js App Router porte l'API HTTP et les vues.
 Les services metier sont independants de React et des objets Request/Response.
@@ -290,7 +302,7 @@ un fournisseur, ajouter sa simulation avant de tester les erreurs externes.
 | --- | --- | --- |
 | Hebergement | Non connu ; serveur Node ou conteneurs requis | Inventaire acces/capacites et essai de deploiement |
 | Base/ORM | Conserver le moteur existant ; ORM non choisi | Schema DDL, contraintes, driver et tests |
-| Pilote local | SQLite separe, lecture seule via better-sqlite3 | Tests SQLite locaux ; parite Laravel et moteur deploye encore a confirmer |
+| Pilote local | MySQL local dedie via mysql2 ; SQLite conserve pour comparaison | Verification live MariaDB et CI MySQL 8.4 a consigner ; parite Laravel et moteur deploye encore a confirmer |
 | Sessions | Compatibilite Sanctum, pas de remplacement arbitraire | Tests tokens/hashes existants sur fixtures |
 | Queue/stockage | Durables et partageables ; fournisseurs non choisis | Contraintes hebergement, reprise et cout |
 | Admin | Remplacement complet progressif | Inventaire des usages/plugins reellement necessaires |
@@ -311,6 +323,9 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Interets, traits de personnalite et denominations implementes sur SQLite synthetique.
 - [x] Verification des jetons Sanctum commencee sur fixtures isolees, sans route protegee.
 - [x] Adaptateur Sanctum SQLite teste sur tables d'authentification temporaires.
+- [x] Migration MySQL/MariaDB des pilotes publics et adaptateur Sanctum commun testes localement.
+- [x] Acces SQLite/MySQL commun et scripts de migration/seed locaux ajoutes, sans changement HTTP.
+- [ ] Verification du nouveau lot sur MariaDB local et job CI MySQL 8.4 consignee.
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.
 - [ ] Premier referentiel migre et compare.

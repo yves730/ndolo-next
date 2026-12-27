@@ -3,10 +3,10 @@ import { listInterests } from "@/server/public-references";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export function GET() {
+export async function GET() {
   const headers = { "Cache-Control": "no-store" };
   try {
-    return Response.json({ success: true, data: listInterests() }, { headers });
+    return Response.json({ success: true, data: await listInterests() }, { headers });
   } catch {
     console.error("Interests reference data unavailable");
     return Response.json(

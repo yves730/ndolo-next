@@ -45,7 +45,7 @@ describe("Professions route with a real isolated SQLite database", () => {
   it("returns stored IDs and names in SQLite order without timestamps", async () => {
     createDatabase([[103, "Medecin"], [7, "Ingenieur"], [42, "Architecte"]]);
 
-    const response = GET();
+    const response = await GET();
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -68,14 +68,14 @@ describe("Professions route with a real isolated SQLite database", () => {
 
   it("returns a successful empty list only when the table is actually empty", async () => {
     createDatabase();
-    const response = GET();
+    const response = await GET();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: [] });
   });
 
   it("preserves accented names and the default SQLite binary collation", async () => {
     createDatabase([[2, "\u00c9ducateur"], [9, "Zoologiste"], [4, "Architecte"]]);
-    expect(await GET().json()).toEqual({ data: [
+    expect(await (await GET()).json()).toEqual({ data: [
       { id: 4, name: "Architecte" },
       { id: 9, name: "Zoologiste" },
       { id: 2, name: "\u00c9ducateur" },
@@ -97,7 +97,7 @@ describe("Professions route with a real isolated SQLite database", () => {
         vi.stubEnv("DB_DATABASE", "");
       }
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
-      const response = GET();
+      const response = await GET();
 
       expect(response.status).toBe(503);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
