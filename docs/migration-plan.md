@@ -309,6 +309,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Contrat de succes professions et tests synthetiques ajoutes.
 - [x] Handler professions connecte a SQLite de recette et tests d'integration ajoutes.
 - [x] Interets, traits de personnalite et denominations implementes sur SQLite synthetique.
+- [x] Verification des jetons Sanctum commencee sur fixtures isolees, sans route protegee.
+- [x] Adaptateur Sanctum SQLite teste sur tables d'authentification temporaires.
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.
 - [ ] Premier referentiel migre et compare.

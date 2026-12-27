@@ -13,6 +13,9 @@ exemples synthetiques. Son endpoint Next.js lit une base SQLite de recette
 separee ; la comparaison avec Laravel reste a effectuer.
 Les [autres referentiels publics](docs/public-references.md) disposent aussi de
 leurs routes SQLite : interets, traits de personnalite et denominations.
+Le [lot Sanctum](docs/sanctum-compatibility.md) comporte un verificateur et un
+adaptateur SQLite testes sur jetons synthetiques ; aucune route d'authentification
+n'est encore exposee. Le schema des tests d'auth est separe de la recette publique.
 
 ## Etat initial
 

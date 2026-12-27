@@ -16,5 +16,10 @@ dans les futurs modules d'acces aux secrets ou a la base.
 `sqlite.ts` gere la connexion et une transaction de lecture pour des comptes et
 relations coherents. Les requetes selectionnent les champs necessaires sans SELECT *.
 Le handler n'initialise ni schema ni donnees. Les scripts de recette sont separes.
-Ni ORM, ni queue, ni authentification ne sont configures a ce stade.
+Ni ORM, ni queue, ni session ou route d'authentification ne sont configures a ce stade.
 Leur choix depend du schema effectif et de la strategie de compatibilite Sanctum.
+
+`auth/sanctum.ts` verifie les jetons personnels sans dependance SQL.
+`auth/sanctum-sqlite.ts` branche le verificateur aux tables tokens/users en lecture
+seule, sans retourner de donnees privees ni effectuer les effets d'activite du
+Guard Laravel. Aucune route protegee ne l'utilise encore.
