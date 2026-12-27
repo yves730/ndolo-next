@@ -1,17 +1,94 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Ndolo migration pilot API",
+    "title": "Ndolo public reference pilot API",
     "version": "0.1.0",
-    "description": "Source-derived contract for the professions pilot only. The Next.js endpoint is not implemented yet. No claim of live Laravel/mobile parity. Examples are synthetic. Error contracts are still to be characterized."
+    "description": "Public reference pilots backed by isolated read-only SQLite connections. No claim of live Laravel/mobile parity. Examples and recipe data are synthetic. The 503 error is a deliberate pilot contract, not a characterized Laravel error."
   },
   "servers": [
     {
       "url": "http://127.0.0.1:3000",
-      "description": "Future local pilot server, not production"
+      "description": "Local pilot server, not production"
     }
   ],
+  "components": {
+    "responses": {
+      "ReferenceUnavailable": {
+        "description": "Reference database unavailable or incompatible. Deliberate pilot response, not legacy error parity. No internal details exposed.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["success", "message"],
+              "properties": {
+                "success": { "const": false },
+                "message": { "const": "Service temporarily unavailable" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "paths": {
+    "/api/v1/interests": {
+      "get": {
+        "operationId": "listInterests",
+        "summary": "List all interests, including inactive rows",
+        "description": "Public, no query parameters or pagination. Ordered by category then name. Preserve nullable icon and createdAt (UTC microseconds). No-store.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Source-derived success shape, runtime Laravel comparison pending.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./lookup-responses.schema.json#/$defs/interestsResponse" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/personality-traits": {
+      "get": {
+        "operationId": "listPersonalityTraits",
+        "summary": "List personality traits ordered by label",
+        "description": "Public, no query parameters or pagination. Emoji is always present; timestamps are not exposed. No-store.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Source-derived success shape, runtime Laravel comparison pending.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./lookup-responses.schema.json#/$defs/personalityTraitsResponse" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/denominations": {
+      "get": {
+        "operationId": "listDenominations",
+        "summary": "List active, non-deleted denominations",
+        "description": "Public, ordered by sort_order then name. Includes nullable metadata, related practices (including inactive ones, unspecified order), pivot IDs and counts of non-deleted churches/profiles. Verified church count does not require active. total_members is the sum of church and profile counts. No-store. Runtime framework serialization parity pending.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Source-derived success shape, runtime Laravel comparison pending.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./lookup-responses.schema.json#/$defs/denominationsResponse" }
+              }
+            }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/professions": {
       "get": {
         "operationId": "listProfessions",
@@ -20,7 +97,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Complete list, possibly empty. Derived from ProfessionController and ProfessionResource; runtime parity still pending.",
+            "description": "Complete list, possibly empty. Derived from ProfessionController and ProfessionResource; Laravel runtime comparison still pending.",
             "content": {
               "application/json": {
                 "schema": { "$ref": "./professions-response.schema.json" },
@@ -31,6 +108,22 @@
                     { "id": 103, "name": "Medecin" }
                   ]
                 }
+              }
+            }
+          },
+          "503": {
+            "description": "Pilot database absent, inaccessible, invalid, or incompatible. No internal details are returned. Not a claim of legacy error parity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["message"],
+                  "properties": {
+                    "message": { "const": "Service temporarily unavailable" }
+                  }
+                },
+                "example": { "message": "Service temporarily unavailable" }
               }
             }
           }

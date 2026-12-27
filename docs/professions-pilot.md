@@ -2,10 +2,11 @@
 
 ## Statut
 
-Contrat de succes derive des sources, pas encore observe en HTTP.
-Le handler Next.js metier n'est pas implemente. Aucun tableau statique de
-professions n'est expose en remplacement de la base. Pas de connexion SQL,
-de requete Laravel ou de comparaison mobile live effectuee dans ce lot.
+Handler Next.js implemente avec une connexion SQLite en lecture seule.
+Le contrat de succes est derive des sources Laravel ; la comparaison HTTP avec
+Laravel et la recette mobile restent a effectuer. La base de recette contient
+uniquement des donnees synthetiques et ne reproduit pas le schema complet Laravel.
+PHP n'est pas disponible sur cette machine au moment de ce lot.
 
 Le contrat lisible par les outils est [OpenAPI](../contracts/openapi.json).
 Il reference le [schema JSON de reponse](../contracts/professions-response.schema.json),
@@ -66,11 +67,11 @@ jour l'activite utilisateur. Les premiers appels de comparaison se feront sans
 session ni Bearer pour eviter de dupliquer cet effet pendant un shadow.
 Ne pas affirmer qu'un GET est sans effets sur toute la chaine HTTP.
 
-Le contrat des erreurs (statut, body et headers en panne SQL) n'est pas encore
-caracterise : OpenAPI ne decrit ici que le succes. Ne pas inventer une parite
-422/500/503 ni transformer une panne en 200 avec data:[]. Ne pas exposer une
-exception SQL ou un secret au client. Le choix de cache sera explicite lors
-de l'implementation ; aucun TTL historique n'est affirme dans ce contrat.
+Le contrat des erreurs Laravel n'est pas encore caracterise. Le pilote choisit
+explicitement 503 avec {message:"Service temporarily unavailable"} pour une base
+absente, invalide ou incompatible. Ce n'est pas une affirmation de parite Laravel.
+Les logs restent generiques sans chemin, exception SQL ou donnees. Succes et
+erreurs portent Cache-Control: no-store ; aucun TTL historique n'est affirme.
 
 ## Attention au fallback mobile
 
@@ -90,19 +91,37 @@ Il verifie exemples synthetiques, liste vide, types, enveloppe et absence de
 champs inattendus. Il verifie aussi le lien entre OpenAPI et le schema.
 
 Ces tests n'appellent aucun serveur et ne prouvent pas une migration d'endpoint.
+`tests/professions.integration.test.ts` appelle le vrai handler avec des fichiers
+SQLite temporaires : ID/noms conserves, ordre SQL, accents, table vide et pannes.
+Les entiers hors precision JavaScript sont refuses plutot que renumerotes ou arrondis.
 La collection Postman correspondante pourra etre ajoutee lors de la recette HTTP ;
 aucune initialisation de compte/workspace ou publication distante n'est requise
 pour valider localement ce contrat.
 
 ## Sequence de mise en oeuvre suivante
 
-1. Identifier moteur et schema effectifs (DDL seulement), puis choisir le driver.
-2. Creer une base isolee et des fixtures explicites sans utilisateurs reels.
-3. Executer Laravel et Next.js sur cette reference sans effets externes.
-4. Implementer le handler et la requete SQL sans renumerotation ou liste de secours.
-5. Comparer statut, Content-Type, body exact, noms accentues, ordre, IDs discontinus,
+1. Confirmer le moteur et le schema effectifs (DDL seulement). Le pilote SQLite
+   ne prouve pas que l'instance Laravel deployee utilise effectivement SQLite.
+2. Lancer npm run db:recipe, puis npm run dev pour le pilote local.
+3. Rendre PHP/Laravel disponible en environnement isole sur les memes fixtures.
+4. Comparer statut, Content-Type, body exact, noms accentues, ordre, IDs discontinus,
    liste vide et panne SQL. Respecter les memes regles de collation.
-6. Verifier l'acces anonyme, puis documenter le traitement de last_seen_at.
-7. Valider la reponse reseau du mobile avant toute bascule du domaine public.
+5. Verifier l'acces anonyme, puis documenter le traitement de last_seen_at.
+6. Valider la reponse reseau du mobile avant toute bascule du domaine public.
 
 Ne pas cocher "premier referentiel migre" dans le plan avant ces preuves.
+
+## Resultats locaux de ce lot
+
+- npm run check : lint, typage, 29 tests et build de production reussis.
+- Huit tests d'integration sur fichiers SQLite reels, isoles et supprimes apres test.
+- Serveur Next.js de production local : GET anonyme /api/v1/professions = 200,
+  reponse des trois lignes de recette conforme, IDs 42/7/103 conserves.
+- Deuxieme serveur local avec fichier inexistant : 503 generique, no-store,
+  aucun fichier SQLite cree par le handler.
+- Deuxieme execution de db:recipe : fichier existant laisse inchange.
+- var/recipe.sqlite confirme ignore par Git.
+
+Ces observations portent sur les fixtures du pilote Next.js, pas sur la base
+historique. PHP manque localement : parite Laravel, collation historique,
+versions mobiles distribuees et effets d'activite ne sont pas encore valides.

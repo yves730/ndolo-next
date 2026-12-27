@@ -10,10 +10,11 @@ export default function Home() {
       <section aria-labelledby="scope">
         <h2 id="scope">Etat du projet</h2>
         <p>
-          Ce socle ne remplace encore aucune fonctionnalite Laravel et ne se
-          connecte a aucune base de donnees ou service de production.
+          Le pilote professions utilise une base SQLite de recette separee.
+          Aucune base ni aucun service de production ne sont connectes.
         </p>
         <a href="/api/health">Verifier la sante du serveur</a>
+        <p><a href="/api/v1/professions">Consulter les professions de recette</a></p>
       </section>
       <p className="footnote">Plan de travail : docs/migration-plan.md</p>
     </main>

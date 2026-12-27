@@ -11,5 +11,10 @@ Les workers reutiliseront les services appropries sans executer un serveur Next.
 Ne pas importer cette couche dans des Client Components ; utiliser `server-only`
 dans les futurs modules d'acces aux secrets ou a la base.
 
-Ni ORM, ni base, ni queue, ni authentification ne sont configures a ce stade.
+`professions.ts` lit la base SQLite de recette via better-sqlite3, en lecture seule.
+`public-references.ts` porte les trois autres referentiels et leur serialisation.
+`sqlite.ts` gere la connexion et une transaction de lecture pour des comptes et
+relations coherents. Les requetes selectionnent les champs necessaires sans SELECT *.
+Le handler n'initialise ni schema ni donnees. Les scripts de recette sont separes.
+Ni ORM, ni queue, ni authentification ne sont configures a ce stade.
 Leur choix depend du schema effectif et de la strategie de compatibilite Sanctum.

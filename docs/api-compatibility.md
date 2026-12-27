@@ -55,7 +55,7 @@ References : backend `bootstrap/app.php:9-12`, `routes/api.php:20-43`,
 | Appel mobile | Laravel | Etat et action avant migration |
 | --- | --- | --- |
 | GET /professions, attend data[] avec id/name | Collection ProfessionResource, tri SQL par name | Pilote choisi. Contrat detaille dans professions-pilot.md. IDs de secours mobiles non fiables comme donnees serveur. |
-| GET /interests, /denominations, /personality-traits | Routes publiques presentes | Depliage data a caracteriser individuellement avant de reutiliser le pilote. |
+| GET /interests, /denominations, /personality-traits | Routes publiques avec success:true/data | Implementees sur SQLite de recette avec champs propres ; comparaison Laravel encore requise. Voir public-references.md. |
 | GET /profile | data.ProfileResource | Forme generale alignee ; champs/relations a verifier, notamment personalityTraits. |
 | GET /profiles/{id} | Meme resource que profil personnel | Corriger confidentialite/visibilite, pas seulement reproduire la resource privee. |
 | PUT /profile, corps partiel | UpdateProfileRequest + endpoints specialises | Certains champs preferences/localisation ignores par cette validation. Ne pas annoncer un succes pour une modification perdue. |
@@ -130,10 +130,10 @@ References : backend `Modules/Subscription/routes/api.php`,
 
 ## Prochaines preuves a produire
 
-1. Premier contrat executable : professions (schema et exemples synthetiques locaux).
-2. Schema DDL et collation d'une base de recette verifies sans donnees de production.
-3. Execution Laravel isolee pour statuts, headers, erreurs et ordre SQL.
-4. Adaptateur SQL Next.js puis comparaison HTTP sur les memes fixtures.
-5. Caracterisation Sanctum avant les routes protegees.
+1. Fait : contrat professions, handler SQLite et tests locaux de succes/pannes.
+2. A faire : confirmer le schema DDL et la collation historiques sans donnees privees.
+3. A faire : execution Laravel isolee pour statuts, headers, erreurs et ordre SQL.
+4. A faire : comparaison HTTP Laravel/Next.js sur les memes fixtures, puis recette mobile.
+5. Fait localement : autres referentiels publics SQLite. Suite : comparaison et caracterisation Sanctum avant les routes protegees.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

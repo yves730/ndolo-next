@@ -91,6 +91,15 @@ sur la production. Ne pas reproduire une faille au nom de la parite.
 
 ## Architecture cible
 
+Configuration SQLite alignee sur les variables Laravel : DB_CONNECTION (sqlite
+par defaut), DB_DATABASE (database/database.sqlite par defaut dans le nouveau
+projet) et DB_FOREIGN_KEYS (actif par defaut). La recette selectionne explicitement
+var/recipe.sqlite dans un fichier .env.local non versionne. DB_URL ou un autre
+moteur sont refuses a ce stade, pas ignores. Le depot Laravel fournit bien
+DB_CONNECTION=sqlite dans .env.example:23 ; aucun .env reel, cache config ou fichier
+SQLite historique n'est disponible localement pour confirmer le deploiement.
+Il n'y a pas de copie automatique des secrets, sessions, caches ou queues PHP.
+
 Monolithe modulaire TypeScript. Next.js App Router porte l'API HTTP et les vues.
 Les services metier sont independants de React et des objets Request/Response.
 Les workers et le scheduler sont des processus durables distincts, sans PHP a terme.
@@ -281,6 +290,7 @@ un fournisseur, ajouter sa simulation avant de tester les erreurs externes.
 | --- | --- | --- |
 | Hebergement | Non connu ; serveur Node ou conteneurs requis | Inventaire acces/capacites et essai de deploiement |
 | Base/ORM | Conserver le moteur existant ; ORM non choisi | Schema DDL, contraintes, driver et tests |
+| Pilote local | SQLite separe, lecture seule via better-sqlite3 | Tests SQLite locaux ; parite Laravel et moteur deploye encore a confirmer |
 | Sessions | Compatibilite Sanctum, pas de remplacement arbitraire | Tests tokens/hashes existants sur fixtures |
 | Queue/stockage | Durables et partageables ; fournisseurs non choisis | Contraintes hebergement, reprise et cout |
 | Admin | Remplacement complet progressif | Inventaire des usages/plugins reellement necessaires |
@@ -297,6 +307,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Plan et structure initiale du projet crees.
 - [x] Matrice de compatibilite priorisee redigee depuis les sources.
 - [x] Contrat de succes professions et tests synthetiques ajoutes.
+- [x] Handler professions connecte a SQLite de recette et tests d'integration ajoutes.
+- [x] Interets, traits de personnalite et denominations implementes sur SQLite synthetique.
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.
 - [ ] Premier referentiel migre et compare.

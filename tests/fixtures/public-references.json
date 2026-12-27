@@ -1,0 +1,26 @@
+{
+  "schema": [
+    "CREATE TABLE interests (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, slug TEXT NOT NULL UNIQUE, description TEXT, icon TEXT, color TEXT NOT NULL DEFAULT '#3B82F6', category TEXT NOT NULL DEFAULT 'general', is_active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT)",
+    "CREATE TABLE personality_traits (id INTEGER PRIMARY KEY, label TEXT NOT NULL, emoji TEXT NOT NULL, created_at TEXT, updated_at TEXT)",
+    "CREATE TABLE denominations (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, slug TEXT NOT NULL UNIQUE, description TEXT, history TEXT, beliefs TEXT, logo TEXT, website TEXT, founded_year TEXT, founder TEXT, color TEXT, is_active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT, deleted_at TEXT)",
+    "CREATE TABLE church_practices (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, slug TEXT NOT NULL UNIQUE, description TEXT, category TEXT, tradition TEXT, color TEXT, icon TEXT, is_active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT)",
+    "CREATE TABLE denomination_practices (id INTEGER PRIMARY KEY, denomination_id INTEGER NOT NULL REFERENCES denominations(id) ON DELETE CASCADE, church_practice_id INTEGER NOT NULL REFERENCES church_practices(id) ON DELETE CASCADE, created_at TEXT, updated_at TEXT, UNIQUE(denomination_id, church_practice_id))",
+    "CREATE TABLE churches (id INTEGER PRIMARY KEY, denomination_id INTEGER REFERENCES denominations(id) ON DELETE SET NULL, deleted_at TEXT, is_active INTEGER NOT NULL DEFAULT 1, is_verified INTEGER NOT NULL DEFAULT 0)",
+    "CREATE TABLE profiles (id INTEGER PRIMARY KEY, denomination_id INTEGER REFERENCES denominations(id) ON DELETE SET NULL, deleted_at TEXT)"
+  ],
+  "data": [
+    "INSERT INTO interests (id,name,slug,category,icon,created_at) VALUES (42,'Lecture','lecture','culture',NULL,'2026-01-02 03:04:05.123456')",
+    "INSERT INTO interests (id,name,slug,category,icon,is_active) VALUES (8,'Art','art','culture','book',0)",
+    "INSERT INTO interests (id,name,slug,category) VALUES (71,'Course','course','sport')",
+    "INSERT INTO personality_traits (id,label,emoji) VALUES (41,'Sociable','\ud83d\ude0a'), (7,'Calme','\ud83c\udf3f')",
+    "INSERT INTO denominations (id,name,slug,sort_order,description,beliefs,founded_year,created_at) VALUES (30,'Communaute B','communaute-b',2,'Description de recette','Texte de croyances','1900','2026-01-02 03:04:05')",
+    "INSERT INTO denominations (id,name,slug,sort_order) VALUES (12,'Communaute A','communaute-a',1), (14,'Communaute Z','communaute-z',1)",
+    "INSERT INTO denominations (id,name,slug,is_active) VALUES (90,'Inactive','inactive',0)",
+    "INSERT INTO denominations (id,name,slug,deleted_at) VALUES (91,'Supprimee','supprimee','2026-01-01 00:00:00')",
+    "INSERT INTO church_practices (id,name,slug,category,created_at) VALUES (6,'Pratique A','pratique-a','culture','2026-01-02 03:04:05.123456')",
+    "INSERT INTO church_practices (id,name,slug,is_active) VALUES (9,'Pratique inactive','pratique-inactive',0)",
+    "INSERT INTO denomination_practices (id,denomination_id,church_practice_id) VALUES (300,30,6), (301,30,9), (302,90,6)",
+    "INSERT INTO churches (id,denomination_id,is_active,is_verified,deleted_at) VALUES (1,30,1,1,NULL), (2,30,0,1,NULL), (3,30,1,0,NULL), (4,30,1,1,'2026-01-01 00:00:00'), (5,90,1,1,NULL)",
+    "INSERT INTO profiles (id,denomination_id,deleted_at) VALUES (8,30,NULL), (12,30,NULL), (15,30,'2026-01-01 00:00:00'), (18,90,NULL)"
+  ]
+}

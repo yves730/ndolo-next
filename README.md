@@ -9,14 +9,20 @@ Le plan de reference est dans [docs/migration-plan.md](docs/migration-plan.md).
 La [matrice de compatibilite](docs/api-compatibility.md) recoupe les contrats
 Laravel/mobile. Le [pilote professions](docs/professions-pilot.md) dispose d'un
 [contrat OpenAPI](contracts/openapi.json) et d'un schema JSON teste sur des
-exemples synthetiques. Son endpoint Next.js n'est pas encore implemente.
+exemples synthetiques. Son endpoint Next.js lit une base SQLite de recette
+separee ; la comparaison avec Laravel reste a effectuer.
+Les [autres referentiels publics](docs/public-references.md) disposent aussi de
+leurs routes SQLite : interets, traits de personnalite et denominations.
 
 ## Etat initial
 
 - App Router, TypeScript strict, ESLint et Vitest.
 - Une page technique non indexable et `GET /api/health`.
-- Aucune fonctionnalite metier migree, aucune connexion a la production.
-- Aucun ORM, fournisseur d'authentification, stockage ou worker impose.
+- `GET /api/v1/professions` connecte a SQLite en lecture seule.
+- `GET /api/v1/interests`, `/api/v1/personality-traits` et `/api/v1/denominations`
+  avec leurs enveloppes et champs propres, pas une liste id/name generique.
+- Pilote local uniquement, aucune connexion a la production.
+- Aucun ORM, fournisseur d'authentification, stockage media ou worker impose.
 - Le projet Laravel et le projet mobile ne sont pas modifies par ce socle.
 
 ## Prerequis
@@ -27,6 +33,9 @@ verrouillees dans `package-lock.json`.
 
 ```sh
 npm ci
+node -e "require('node:fs').copyFileSync('.env.example', '.env.local', require('node:fs').constants.COPYFILE_EXCL)"
+npm run db:recipe
+npm run db:recipe:references
 npm run dev
 ```
 
@@ -45,6 +54,8 @@ separement. `test:watch` lance les tests en continu.
 
 Les tests de contrat locaux valident une forme JSON, pas une API historique en
 fonctionnement. Aucune base ou requete production n'est necessaire pour les lancer.
+Les tests d'integration creent leurs propres bases SQLite temporaires et les
+suppriment ensuite ; ils ne dependent pas du seed de recette.
 
 ESLint 9 est temporairement verrouille : les plugins import/accessibilite/React
 de `eslint-config-next` ne declarent pas encore la compatibilite ESLint 10.
@@ -62,10 +73,44 @@ La reponse est volontairement minimale et non cacheable.
 
 ## Configuration et securite
 
-Aucune variable applicative n'est requise pour demarrer. `.env.example` documente
-ce point ; ne pas copier les secrets Laravel dans le depot. Si necessaire,
-utiliser `.env.local` (ignore par Git) ou le gestionnaire de secrets de l'hebergeur.
+`.env.example` documente les variables communes avec Laravel. La commande de
+demarrage ci-dessus cree `.env.local` uniquement s'il n'existe pas : ne pas la
+relancer pour ecraser une configuration existante. Sur ce workspace, ce fichier
+local est deja configure pour la recette. Ne pas copier les secrets Laravel
+dans le depot ; utiliser `.env.local` (ignore) ou le gestionnaire de secrets.
 Une variable `NEXT_PUBLIC_` est publique : ne jamais y placer de secret.
+
+`npm run db:recipe` cree uniquement `var/recipe.sqlite` avec trois professions
+synthetiques. Si le fichier existe, il reste inchange. Il ne s'agit pas d'une
+copie de la base Laravel. Le fichier et les journaux SQLite sont ignores par Git.
+Le handler ouvre ce fichier en lecture seule et refuse de le creer implicitement.
+`DB_CONNECTION` vaut `sqlite` par defaut. `DB_DATABASE` accepte un chemin relatif
+au projet ou absolu ; sans valeur, le fichier par defaut est
+`database/database.sqlite`, comme dans Laravel mais dans ce nouveau projet.
+`.env.example` selectionne explicitement `var/recipe.sqlite` pour la recette.
+`DB_FOREIGN_KEYS` est actif par defaut et accepte true/false ou 1/0.
+Une autre connexion ou une `DB_URL` non vide est refusee, pas ignoree.
+L'ancienne variable de pilote DATABASE_SQLITE_PATH n'est plus utilisee.
+Une base absente ou invalide produit HTTP 503 sans details internes, jamais
+une fausse liste vide. Ne pas pointer ce pilote vers une base de production.
+
+Le pilote utilise `better-sqlite3`, module natif Node.js. L'installation requiert
+un binaire compatible ou les outils de compilation de la plateforme. En deploiement,
+monter la base sur un stockage persistant externe au build ; ne pas la traiter
+comme un fichier statique de l'application. Le choix de SQLite en production
+reste a qualifier avec l'hebergement et la concurrence attendue.
+
+Cette equivalence porte sur moteur, noms de variables, chemin par defaut et
+activation des cles etrangeres. Elle ne copie ni la base historique ni les pilotes
+PHP. Le delai local d'attente reste explicitement borne a 1000 ms ; journal et
+synchronisation ne sont pas forces. Sessions/cache/queues en base Laravel ne
+sont pas encore migres. La configuration du serveur deploye reste inconnue.
+
+`npm run db:recipe:references` ajoute les referentiels et leurs relations minimales
+dans le seul fichier de recette. Il verifie que ce fichier correspond a la recette
+synthetique connue avant d'ecrire, puis applique l'extension en transaction. Une
+extension deja appliquee n'est pas rejouee. Les tables minimales churches/profiles
+ne representent pas une migration de ces domaines ; elles servent aux compteurs.
 
 La page technique demande aux moteurs de ne pas l'indexer. Ce n'est pas une
 protection d'acces ; un environnement de recette doit etre protege par ailleurs.

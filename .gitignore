@@ -16,3 +16,8 @@ __MACOSX/
 *.dump
 *.pem
 *.key
+/var/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
