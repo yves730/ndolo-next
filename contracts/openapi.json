@@ -1,0 +1,41 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ndolo migration pilot API",
+    "version": "0.1.0",
+    "description": "Source-derived contract for the professions pilot only. The Next.js endpoint is not implemented yet. No claim of live Laravel/mobile parity. Examples are synthetic. Error contracts are still to be characterized."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3000",
+      "description": "Future local pilot server, not production"
+    }
+  ],
+  "paths": {
+    "/api/v1/professions": {
+      "get": {
+        "operationId": "listProfessions",
+        "summary": "List all professions",
+        "description": "Public endpoint, no request body or documented query parameters. Returns all rows ordered by name according to the database collation; preserve stored IDs and names. No pagination or success flag. Do not replace a storage failure by an empty successful list. Legacy middleware may update last_seen_at when an authenticated session is resolved; do not shadow authenticated requests without checking this effect.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Complete list, possibly empty. Derived from ProfessionController and ProfessionResource; runtime parity still pending.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "./professions-response.schema.json" },
+                "example": {
+                  "data": [
+                    { "id": 42, "name": "Architecte" },
+                    { "id": 7, "name": "Ingenieur" },
+                    { "id": 103, "name": "Medecin" }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

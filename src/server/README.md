@@ -1,0 +1,15 @@
+# Couche serveur
+
+Les futurs services metier resident ici, sans dependance a React ou aux objets HTTP Next.js.
+
+Les Route Handlers de `src/app/api/` valident les entrees, authentifient l'appelant,
+appellent ces services et serialisent les reponses selon le contrat decide.
+Les autorisations sur les ressources restent obligatoires dans les operations metier.
+
+Creer les domaines au moment de leur implementation, pas des modules vides a l'avance.
+Les workers reutiliseront les services appropries sans executer un serveur Next.js.
+Ne pas importer cette couche dans des Client Components ; utiliser `server-only`
+dans les futurs modules d'acces aux secrets ou a la base.
+
+Ni ORM, ni base, ni queue, ni authentification ne sont configures a ce stade.
+Leur choix depend du schema effectif et de la strategie de compatibilite Sanctum.

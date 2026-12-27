@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:ndolo:api:v1:professions:response",
+  "title": "ProfessionsResponse",
+  "description": "Success body for GET /api/v1/professions. Contract derived from Laravel source; not yet verified against a running backend.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["data"],
+  "properties": {
+    "data": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" }
+        }
+      }
+    }
+  }
+}
