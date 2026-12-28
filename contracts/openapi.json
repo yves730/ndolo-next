@@ -13,7 +13,14 @@
   ],
   "components": {
     "securitySchemes": {
-      "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Sanctum personal access token, including tokens issued by login; no cookie session support in this pilot." }
+      "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Sanctum personal access token. Managed tokens also require an active linked family and matching password fingerprint; mobile_session without its bridge is denied. No cookie session support." }
+    },
+    "schemas": {
+      "RefreshCredential": {
+        "type": "string",
+        "pattern": "^r1\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.[0-9a-f]{64}$",
+        "description": "Server-issued r1.UUIDv4.hex64, strict lowercase canonical form. Independent random 32-byte secret; only its SHA-256 hash is stored in the database. Stable until family revocation or absolute expiry, never an access token. Confidential; never log."
+      }
     },
     "headers": {
       "PrivateNoStore": {
@@ -23,7 +30,7 @@
     },
     "responses": {
       "Unauthenticated": {
-        "description": "Missing, malformed, invalid, expired or revoked Bearer credential. No activity or token mutation.",
+        "description": "Missing, malformed, invalid, expired or revoked credential; refresh body proof, when present, is authoritative even with a valid Bearer. Managed families must be active with matching password fingerprint. No credential issued or activity written; invalid families and their accesses cannot authenticate.",
         "headers": {
           "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
           "WWW-Authenticate": { "schema": { "type": "string", "const": "Bearer" } }
@@ -81,29 +88,64 @@
     "/api/v1/auth/refresh": {
       "post": {
         "operationId": "refreshCurrentToken",
-        "summary": "Atomically replace only the current valid Bearer token",
-        "description": "Bearer guarded; no request body is required or parsed. A body refreshToken never authenticates; any body is ignored when Bearer is valid. Missing/malformed/invalid/expired/revoked Bearer gives 401, not recovery via a second credential family. Observe identity, then lock user before token and revalidate that the authenticated token is still current, valid and bound to the same owner/model before rotation. Delete only that token and issue its replacement in one transaction; other owners, models and device tokens remain untouched. Recommended security decision adopted here: preserve original abilities/capabilities and absolute expires_at, never escalate to '*' or reset expiry to NULL as legacy issuance can. Existing global expiry policy still applies. No schema migration, cookie session, refresh token or account/profile/settings payload. Commit before returning id|opaque-secret; issuance or storage failure gives safe ReferenceUnavailable 503 with rollback, leaving the old token valid subject to its unchanged expiry and independent concurrent revocation. No activity survives a failed transaction. All responses use Cache-Control: private, no-store. See docs/session-restoration.md for mobile mismatches and pending validation.",
-        "security": [{ "sanctumBearer": [] }],
+        "summary": "Recover a managed session by body proof or rotate a legacy Bearer",
+        "description": "Backend adapts to unchanged mobile. Two exclusive branches selected by presence of the JSON refreshToken field, not its truthiness. With that field, body proof is authoritative: validate a server-issued r1.UUIDv4.hex64 credential and active family, even when Authorization is absent, invalid or expired. Invalid, wrong, missing, revoked or expired proof gives 401; never fall back to a valid Bearer, accept an accessToken as proof or reactivate a family. Return ROOT token/refreshToken/token_type, no data envelope. Without the field, require a valid Bearer and retain the closed legacy nested response, never invent unknown plaintext refresh credentials. OpenAPI cannot express body credentials as a standard security scheme: the empty security alternative means mandatory body proof, NOT anonymous access. Lock owner/user before family/session and token rows; revalidate owner/model, password fingerprint SHA-256 of stored password hash, family deadline and revocation. Atomic access issuance and family linking, commit before response, rollback and safe 503 on storage/incompatible-data failures. Managed family absolute TTL AUTH_REFRESH_TTL_SECONDS defaults to 2592000 (30 days); access TTL AUTH_ACCESS_TTL_SECONDS defaults to 900 (15 minutes), clipped to family deadline. Successful refresh never extends family lifetime or rotates its refresh proof. Body refresh does not revoke still-valid sibling accesses: parallel mobile 401s without singleflight may all recover within a shared per-session limit of 30 successful attempts per 60 seconds; excess gives 429/Retry-After. Expired accesses stay invalid while family proof can recover. Legacy Bearer-only rotation deletes only the current token, preserving abilities and explicit absolute expires_at (including NULL if unmanaged); managed replacement retains family linkage and cannot exceed family deadline. mobile_session without bridge is denied, never treated as unmanaged legacy. Other sessions/owners/models untouched. No credential or private payload logging. Cache-Control: private, no-store on all statuses. See docs/mobile-session-contract.md; native protocol acceptance is not proof of complete phone UI/offline behavior.",
+        "security": [{ "sanctumBearer": [] }, {}],
+        "x-body-proof": { "field": "refreshToken", "requiredWithoutBearer": true, "authoritativeWhenPresent": true },
+        "requestBody": {
+          "required": false,
+          "description": "Optional only for valid Bearer-only legacy callers. With refreshToken present (including invalid type/empty value), use body-proof branch exclusively; invalid proof is 401, never Bearer fallback. Without that field, Bearer-only branch. No accessToken alias. The unchanged automatic mobile call sends JSON {refreshToken} without Authorization.",
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false,
+            "properties": { "refreshToken": { "type": "string", "description": "Server-issued r1.UUIDv4.hex64 proof. Malformed, empty or unissued values are 401; not an access token." } }
+          } } }
+        },
         "responses": {
           "200": {
-            "description": "Rotation committed. Old credential no longer authenticates; replacement retains capabilities and absolute expiry.",
+            "description": "Committed success. Body proof selects the closed root response with stable refreshToken and a linked access token, leaving valid sibling accesses intact. Bearer-only selects the closed legacy envelope and replaces only that access, preserving abilities/absolute expiry and managed family attachment.",
             "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
             "content": { "application/json": { "schema": {
-              "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
-              "properties": {
-                "success": { "const": true },
-                "message": { "const": "Token rafra\u00eechi avec succ\u00e8s" },
-                "data": {
-                  "type": "object", "additionalProperties": false, "required": ["token", "token_type"],
+              "oneOf": [
+                {
+                  "type": "object", "additionalProperties": false, "required": ["token", "refreshToken", "token_type"],
                   "properties": {
-                    "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Confidential credential returned only after commit." },
-                    "token_type": { "const": "Bearer" }
+                    "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$" },
+                    "refreshToken": { "$ref": "#/components/schemas/RefreshCredential" },
+                    "token_type": { "type": "string", "const": "Bearer" }
+                  }
+                },
+                {
+                  "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+                  "properties": {
+                    "success": { "const": true },
+                    "message": { "const": "Token rafra\u00eechi avec succ\u00e8s" },
+                    "data": {
+                      "type": "object", "additionalProperties": false, "required": ["token", "token_type"],
+                      "properties": {
+                        "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Confidential credential returned only after commit." },
+                        "token_type": { "const": "Bearer" }
+                      }
+                    }
                   }
                 }
-              }
+              ]
             } } }
           },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "400": { "description": "Malformed nonempty JSON body. No Bearer fallback." },
+          "413": { "description": "Refresh body exceeds 4096 bytes. No credential issued." },
+          "415": { "description": "Nonempty body requires application/json, even with a valid Bearer. Empty legacy requests remain accepted." },
+          "429": {
+            "description": "Managed body-refresh shared limit: 30 successful attempts per session per 60 seconds, including concurrent requests. Refused/failed attempts do not consume successful issuance quota. No credential issued.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+              "Retry-After": { "description": "Integer seconds until the session window admits another issuance.", "schema": { "type": "integer", "minimum": 1 } }
+            },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": false }, "message": { "const": "Trop de tentatives. Reessayez plus tard." } }
+            } } }
+          },
           "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
         }
       }
@@ -112,7 +154,7 @@
       "post": {
         "operationId": "loginAccount",
         "summary": "Verify credentials and replace the account's personal access tokens",
-        "description": "JSON only, at most 16384 bytes. After successful input validation, every request attempt (including successful logins) consumes shared database fixed-window counters before password hashing: 5 per account and 60 globally per 60 seconds. Account keys are SHA-256 pseudonyms of lowercased email, never plaintext; client X-Forwarded-For is not trusted. At most 4 native password verification calls run concurrently per process. Established bcrypt/Argon libraries only; PHP $2y$ supported, bcrypt cost 4..16, Argon memory <=262144 KiB, time <=10 and threads <=8. Unsupported or malformed stored hashes give safe 503, not 401. No rehash or plaintext fallback. Verify outside the write transaction, recheck unchanged password hash under lock, project the full auth/me DTO, then revoke all personal tokens for the same owner ID and model namespace and insert the new token atomically. Other owners/models are untouched. New secrets use 32 cryptographically random bytes encoded as hex, including SANCTUM_TOKEN_PREFIX in the hashed secret. Store only its SHA-256 hash, abilities ['*'], expires_at NULL. The opaque wire secret has no fixed length or CRC requirement. remember and rememberMe do not change persistence or expiry. No implicit role/ban filter, cookie session or refresh token. All responses use Cache-Control: private, no-store. See docs/auth-sessions.md for the validation goal; no completed runtime parity asserted.",
+        "description": "JSON only, at most 16384 bytes. After input validation, every attempt including success consumes shared database fixed-window counters before hashing: 5 per account and 60 globally per 60 seconds. Account keys are SHA-256 pseudonyms of lowercased email; X-Forwarded-For is not trusted. At most 4 native password verifications per process. Established bcrypt/Argon libraries only; PHP $2y$ supported, bcrypt cost 4..16, Argon memory <=262144 KiB, time <=10, threads <=8. Unsupported, malformed or over-budget stored hashes and native failures give safe 503 without logs/details, not 401; no rehash/plaintext fallback. Verify outside transaction, then lock owner/user, recheck unchanged password hash and project full auth/me DTO. Atomically revoke ALL prior families and PATs for the same owner ID AND exact model namespace, create mobile_session family, issue/link new access, commit before returning. Other owners/models untouched. Login retains the existing closed envelope and full data plus REQUIRED refreshToken. Access uses Sanctum id|secret with 32 random bytes hex and SANCTUM_TOKEN_PREFIX in its SHA-256 hash, abilities ['*']. Independent server-issued refresh proof is strict r1.UUIDv4.hex64, hashed only in DB, stable until revocation/absolute expiry. Store family password fingerprint SHA-256 of stored password hash; password changes invalidate family and linked accesses. AUTH_REFRESH_TTL_SECONDS default 2592000 (30 days) absolute, never sliding; AUTH_ACCESS_TTL_SECONDS default 900 (15 minutes), access deadline clipped to family deadline. Configuration ranges/validation are owned by backend implementation; invalid configuration fails safely before revocation. remember/rememberMe do not change TTL. No implicit role/ban filter or cookie sessions. No credentials/private payload logs. Cache-Control: private, no-store. See docs/mobile-session-contract.md for authoritative unchanged-mobile contract, not a claim of verified phone UI.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -142,7 +184,7 @@
                 "data": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": ["user", "profile", "subscription_enabled", "subscription_alternative_message", "available_payment_methods", "token", "token_type"],
+                  "required": ["user", "profile", "subscription_enabled", "subscription_alternative_message", "available_payment_methods", "token", "token_type", "refreshToken"],
                   "properties": {
                     "user": { "$ref": "./auth-me-response.schema.json#/$defs/user" },
                     "profile": { "anyOf": [{ "type": "null" }, { "$ref": "./auth-me-response.schema.json#/$defs/profile" }] },
@@ -153,6 +195,7 @@
                       "items": { "enum": ["stripe", "paypal", "flutterwave", "cinetpay", "maviance"] }
                     },
                     "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Treat the entire credential as confidential." },
+                    "refreshToken": { "$ref": "#/components/schemas/RefreshCredential" },
                     "token_type": { "const": "Bearer" }
                   }
                 }
@@ -208,12 +251,12 @@
     "/api/v1/auth/logout": {
       "post": {
         "operationId": "logoutCurrentToken",
-        "summary": "Revoke only the current Bearer token",
-        "description": "No request body. Verify the Bearer credential and scope deletion to its immutable token ID, owner ID and model namespace. Never delete another owner/model token or all tokens. No cookie session or logout-all behavior. All responses use Cache-Control: private, no-store.",
+        "summary": "Close the current managed session or delete the current unmanaged token",
+        "description": "No request body. Verify Bearer under owner/user then family/session and token locks; revalidate immutable owner/model/link. Managed logout closes only the current family and revokes ALL its linked PATs and refresh proof atomically; other independent sessions of that owner and other owners/models remain untouched. Unmanaged legacy logout deletes only the current token. A mobile_session PAT missing its bridge is denied, never legacy fallback. Revoked, expired or password-invalid families cannot authenticate. Safe 503 rolls back partial changes; no credential logs. No cookie session or logout-all endpoint. All responses use Cache-Control: private, no-store.",
         "security": [{ "sanctumBearer": [] }],
         "responses": {
           "200": {
-            "description": "Current token deleted; replay must be unauthenticated.",
+            "description": "Current managed family and all linked accesses revoked, or current unmanaged legacy token deleted. Replays must be unauthenticated; unrelated sessions untouched.",
             "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
             "content": { "application/json": { "schema": {
               "type": "object", "additionalProperties": false, "required": ["success", "message"],

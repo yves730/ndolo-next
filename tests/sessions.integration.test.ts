@@ -3,11 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import Ajv2020 from "ajv/dist/2020.js";
-import addFormats from "ajv-formats";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import openapi from "../contracts/openapi.json";
-import meSchema from "../contracts/auth-me-response.schema.json";
+import { apiValidator } from "./support/api-validator.mjs";
 import expected from "./fixtures/auth-me.expected.json";
 import passwords from "./fixtures/php-passwords.json";
 import { createSqliteSessionFixture, sessionEmail, sessionPassword, sessionHash, sessionNow } from "./support/session-fixture";
@@ -22,9 +20,8 @@ import { POST as login } from "@/app/api/v1/auth/login/route";
 import { POST as logout } from "@/app/api/v1/auth/logout/route";
 import { GET as me } from "@/app/api/v1/auth/me/route";
 
-const ajv = addFormats(new Ajv2020({ strict: true, allErrors: true })).addSchema(meSchema, "auth-me-response.schema.json");
-const validateLogin = ajv.compile(openapi.paths["/api/v1/auth/login"].post.responses["200"].content["application/json"].schema);
-const validateLogout = ajv.compile(openapi.paths["/api/v1/auth/logout"].post.responses["200"].content["application/json"].schema);
+const validateLogin = apiValidator(openapi.paths["/api/v1/auth/login"].post.responses["200"].content["application/json"].schema);
+const validateLogout = apiValidator(openapi.paths["/api/v1/auth/logout"].post.responses["200"].content["application/json"].schema);
 let directory: string;
 let path: string;
 
@@ -65,15 +62,18 @@ afterEach(() => {
 describe("Login / me / logout on real SQLite storage", () => {
   it("issues an opaque Sanctum token, stores only its hash, and revokes same-owner old devices", async () => {
     const result = await loginAccount({ email: sessionEmail, password: sessionPassword }, sessionNow);
-    const { token, token_type, ...data } = result;
+    const { token, token_type, refreshToken, ...data } = result;
     expect(data).toEqual(expected);
     expect(token_type).toBe("Bearer");
+    expect(refreshToken).toEqual(expect.any(String));
     const [id, secret] = token.split("|");
     expect(secret).toMatch(/^[0-9a-f]{64}$/);
     const rows = database((db) => db.prepare("SELECT * FROM personal_access_tokens ORDER BY id").all()) as Record<string, unknown>[];
     expect(rows).toHaveLength(3);
     expect(rows.find((row) => String(row.id) === id)).toMatchObject({
-      token: createHash("sha256").update(secret).digest("hex"), abilities: '["*"]', expires_at: null, name: "auth_token", tokenable_id: 501,
+      token: createHash("sha256").update(secret).digest("hex"), abilities: '["*"]',
+      expires_at: new Date(sessionNow.getTime() + 15 * 60_000).toISOString().replace("T", " ").replace("Z", "000"),
+      name: "mobile_session", tokenable_id: 501,
     });
     expect(rows.every((row) => row.token !== secret)).toBe(true);
     await expect(getAuthMe("101|synthetic-old-A", sessionNow)).rejects.toBeInstanceOf(UnauthenticatedError);
@@ -90,7 +90,7 @@ describe("Login / me / logout on real SQLite storage", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, no-store");
     expect(validateLogin(body), JSON.stringify(validateLogin.errors)).toBe(true);
-    expect(body.data).not.toHaveProperty("refreshToken");
+    expect(body.data.refreshToken).toEqual(expect.any(String));
     const request = new Request("http://localhost/api/v1/auth/me", { headers: { Authorization: `Bearer ${body.data.token}` } });
     expect((await me(request)).status).toBe(200);
     const outgoing = await logout(new Request("http://localhost/api/v1/auth/logout", {
@@ -156,7 +156,9 @@ describe("Login / me / logout on real SQLite storage", () => {
 
   it("also charges the global budget for requests refused by an exhausted account bucket", async () => {
     for (let i = 0; i < 5; i++) await reserveLoginAttempt(sessionEmail, sessionNow);
-    for (let i = 0; i < 55; i++) await expect(reserveLoginAttempt(sessionEmail, sessionNow)).rejects.toBeInstanceOf(LoginRateLimitError);
+    database((db) => db.prepare("UPDATE auth_login_attempts SET attempts=55 WHERE bucket=?")
+      .run(createHash("sha256").update("login:global:v1").digest("hex")));
+    for (let i = 0; i < 5; i++) await expect(reserveLoginAttempt(sessionEmail, sessionNow)).rejects.toBeInstanceOf(LoginRateLimitError);
     await expect(reserveLoginAttempt("fresh@example.invalid", sessionNow)).rejects.toBeInstanceOf(LoginRateLimitError);
     const attempts = database((db) => db.prepare("SELECT attempts FROM auth_login_attempts ORDER BY attempts").all());
     expect(attempts).toEqual([{ attempts: 5 }, { attempts: 60 }]);

@@ -21,7 +21,9 @@ adaptateur SQLite/MySQL. [GET /api/v1/auth/me](docs/auth-me.md) est protege par
 Bearer et renvoie utilisateur, profil et reglages autorises. Aucun compte ni jeton
 n'est peuple dans la recette publique. [Login et logout](docs/auth-sessions.md)
 sont implementes. [Profil propre et rotation Bearer](docs/session-restoration.md)
-sont aussi disponibles ; les correctifs de l'intercepteur mobile restent distincts.
+sont aussi disponibles. Le [contrat du mobile inchange](docs/mobile-session-contract.md)
+est maintenant la reference : le backend emet le refreshToken attendu et sert
+le renouvellement JSON sans Bearer, avec reponse a la racine.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -35,7 +37,8 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
 - `POST /api/v1/auth/login` avec hashes PHP compatibles et rotation transactionnelle.
 - `POST /api/v1/auth/logout` avec revocation du seul jeton courant.
 - `GET /api/v1/profile` direct avec mainPhoto/profileImage et sans requetes settings.
-- `POST /api/v1/auth/refresh` protege par Bearer valide, jamais par un corps seul.
+- `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
+  (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - Pilote local uniquement, aucune connexion a la production.
 - Aucun ORM, fournisseur d'authentification, stockage media ou worker impose.
 - Le projet Laravel et le projet mobile ne sont pas modifies par ce socle.
@@ -88,8 +91,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres profil/rotation : 341 tests sans serveur externe et 72 tests
-d'integration MariaDB, lint, typage et build reussis. Les GET publics et le parcours
+Verification locale apres adaptation au mobile : 360 tests standards et 80 tests
+MariaDB reussis, lint, typage et build valides. Le test optionnel des sources
+mobiles inchangees passe egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
 
@@ -102,15 +106,31 @@ Ce smoke test lance le serveur sur un port local libre et une base temporaire
 `ndolo_next_http_*`. Il verifie login -> profil, redemarrage du serveur et relance
 avec le meme Bearer, refresh -> ancien jeton 401 -> profil -> logout -> 401,
 panne technique 503 et limitation 429, puis supprime uniquement sa propre base.
+Il teste maintenant aussi l'expiration d'acces et plusieurs refresh JSON paralleles.
 Aucun identifiant de connexion utilisateur n'est fourni pour la recette publique.
 
 Comme le login Laravel audite, une connexion reussie revoque tous les anciens
 jetons personnels de ce compte (donc les autres appareils). Logout ne revoque
-que le jeton utilise. Refresh remplace uniquement le Bearer encore valide et
-conserve ses permissions et son expiration absolue. Aucun refreshToken ou cookie
-n'est emis ; le flux mobile actuel qui envoie seulement un refreshToken apres
-401 ne fonctionne pas avec ce contrat et doit etre corrige, pas contourne. Les compteurs
+que le jeton utilise pour les credentials legacy ; une session mobile geree
+ferme tous ses acces lies et son refreshToken. Le login renvoie data.refreshToken,
+et le refresh JSON renvoie token/refreshToken/token_type a la racine. Le credential
+de refresh est distinct, hashe en DB et stable jusqu'a revocation/expiration pour
+supporter les appels concurrents du client actuel. Durees par defaut : acces
+15 minutes, session 30 jours absolus sans prolongation implicite. Aucun cookie
+n'est emis. La branche Bearer legacy conserve son ancienne enveloppe. Les compteurs
 partages limitent les tentatives avant verification couteuse, sans logs de secrets.
+
+```sh
+npm run test:mobile-contract
+```
+
+Ce test local optionnel charge les fichiers existants du depot frere Ndolo-Mobile,
+sans les modifier. Il utilise le vrai HTTP et une base temporaire, avec un faux
+adaptateur AsyncStorage natif ; il verifie login, 401 concurrents, refresh explicite,
+stockage des deux champs et logout. Expo/iOS/Android et les ecrans ne sont pas
+executes ni type-checkes. Le depot frere est requis ; la CI de ce seul depot ne
+pretend pas verifier un client absent. Axios de test respecte la plage declaree
+par le mobile et n'est utilise que comme dependance de developpement.
 
 ESLint 9 est temporairement verrouille : les plugins import/accessibilite/React
 de `eslint-config-next` ne declarent pas encore la compatibilite ESLint 10.

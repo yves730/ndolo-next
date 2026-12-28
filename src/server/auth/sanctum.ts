@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
 
 export type SanctumTokenRecord = {
+  name?: string;
   id: string;
   tokenable_type: string;
   tokenable_id: string;

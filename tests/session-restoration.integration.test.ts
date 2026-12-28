@@ -10,6 +10,7 @@ import profileSchema from "../contracts/profile-response.schema.json";
 import openapi from "../contracts/openapi.json";
 import expected from "./fixtures/auth-me.expected.json";
 import { createSqliteSessionFixture, sessionEmail, sessionPassword, sessionNow } from "./support/session-fixture";
+import { apiValidator } from "./support/api-validator.mjs";
 
 vi.mock("server-only", () => ({}));
 
@@ -23,7 +24,7 @@ import { POST as refresh } from "@/app/api/v1/auth/refresh/route";
 const ajv = addFormats(new Ajv2020({ strict: true, allErrors: true })).addSchema(meSchema, "auth-me-response.schema.json");
 const validateProfile = ajv.compile(profileSchema);
 const validateMe = ajv.getSchema(meSchema.$id)!;
-const validateRefresh = ajv.compile(openapi.paths["/api/v1/auth/refresh"].post.responses["200"].content["application/json"].schema);
+const validateRefresh = apiValidator(openapi.paths["/api/v1/auth/refresh"].post.responses["200"].content["application/json"].schema);
 let directory: string;
 let path: string;
 
@@ -80,7 +81,7 @@ describe("Own profile and Bearer session restoration on SQLite", () => {
   });
 
   it("supports independent requests with the stored access token and ignores another owner's query IDs", async () => {
-    const loggedIn = await loginAccount({ email: sessionEmail, password: sessionPassword }, sessionNow);
+    const loggedIn = await loginAccount({ email: sessionEmail, password: sessionPassword }, new Date());
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await profile(request(loggedIn.token));
       const body = await response.json();
@@ -144,7 +145,7 @@ describe("Own profile and Bearer session restoration on SQLite", () => {
 describe("Authenticated current-token rotation on SQLite", () => {
   it("replaces only the current token and returns the nested legacy contract", async () => {
     const before = tokens();
-    const response = await refresh(request("101|synthetic-old-A", "POST", '{"refreshToken":"ignored"}'));
+    const response = await refresh(request("101|synthetic-old-A", "POST", '{}'));
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(validateRefresh(body), JSON.stringify(validateRefresh.errors)).toBe(true);

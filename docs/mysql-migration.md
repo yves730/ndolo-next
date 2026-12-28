@@ -56,11 +56,14 @@ existantes peuvent primer : verifier la cible sans afficher les secrets.
 
 `npm run db:mysql:migrate` execute `scripts/migrate-mysql.mjs` avec le DDL
 versionne dans `migrations/mysql/001-reference-pilot.json`, `002-auth-me.json`
-puis `003-login-attempts.json`.
+puis `003-login-attempts.json` et `004-mobile-refresh-sessions.json`.
 La premiere migration deja appliquee n'est pas modifiee ; 002 ajoute le schema
 de lecture profil/settings avec colonnes nullables pour les anciennes fixtures.
 003 ajoute uniquement les compteurs d'admission login partages et leur index
 de nettoyage. Aucun mot de passe, email brut ou jeton n'y est stocke.
+004 ajoute les sessions de refresh hashees et leurs liens d'acces, sans modifier
+les migrations deja appliquees. Les nouvelles tables ne sont jamais peuplees
+par le seed public ; seul un login valide peut creer sa session.
 
 - Seuls les hosts loopback `127.0.0.1`, `::1`, `localhost` et la base exacte
   `ndolo_next_recipe` sont acceptes par le script.
@@ -181,8 +184,9 @@ Resultats locaux constates :
   la limite de tentatives 429/Retry-After ; aucun credential reel n'est employe.
 - Relance 003 : checksum verifie, pas de rejeu. Rotation concurrente, ordre des
   verrous compte/jeton et admission concurrente ont ete testes sur MariaDB.
-- Profil et refresh : 25 nouveaux cas MariaDB, et controle HTTP de restauration
-  apres redemarrage du serveur ; le parsing/intercepteur mobile reste a corriger.
+- Profil et refresh : controle HTTP de restauration apres redemarrage du serveur.
+- Le backend sert maintenant le parsing/intercepteur mobile inchange grace a un
+  vrai refreshToken serveur et la reponse racine. Aucun fichier mobile modifie.
 
 Ce sont des preuves sur donnees synthetiques locales, pas un test du mobile
 publie ni de Laravel en execution. MySQL 8.4 n'a pas ete lance sur cette machine ;

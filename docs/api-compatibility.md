@@ -128,26 +128,24 @@ References : backend `Modules/Subscription/routes/api.php`,
 `services/subscriptions/subscriptionService.ts`, `services/subscription/subscriptionService.ts`,
 `services/messages/reportService.ts` et `services/config/configService.ts`.
 
-## Prochaines preuves a produire
+## Etat courant et prochaines preuves
 
-Le lot profil/rotation ajoute GET /profile (profil direct + profileImage) et
-POST /auth/refresh (Bearer valide, data.token imbrique). Les preuves serveur
-sont dans session-restoration.md. L'intercepteur mobile sans Bearer et son
-parsing racine ne sont pas compatibles avec le contrat Laravel conserve ; ne
-pas annoncer ce correctif client comme deja fait. Aucun credential de refresh
-distinct n'est cree. La rotation conserve droits et expiration du jeton courant.
+Les tableaux ci-dessus comparent les sources historiques Laravel/mobile ; le
+contrat cible Next.js est celui du mobile inchange. Login emet maintenant
+data.token et data.refreshToken. Refresh JSON sans Bearer valide une preuve
+serveur distincte puis renvoie token/refreshToken/token_type a la racine.
+L'ancienne branche Bearer sans ce champ conserve l'enveloppe imbriquee.
 
-Etat Next.js courant : login/me/logout sont implementes sur SQLite/MySQL et
-verifies sur donnees synthetiques. Le succes login conserve user/profile/settings
-et ajoute token/token_type. Ecart delibere : email inconnu et mot de passe faux
-retournent le meme 401 ; un 429 partage protege la verification couteuse. Aucun
-refreshToken n'est invente pour masquer l'incompatibilite mobile deja relevee.
-Voir auth-sessions.md et evolution.md pour les preuves et limites de ce lot.
+Ce n'est pas un alias non authentifie : sessions en DB, secret hashe, duree
+absolue, revocation, controle du mot de passe et quota encadrent ce protocole.
+Les appels paralleles du client sont supportes sans le modifier. Le test local
+charge ses fichiers existants ; ce n'est pas une execution complete de l'UI.
+Voir mobile-session-contract.md, auth-sessions.md et evolution.md.
 
 1. Fait : contrat professions, handler SQLite et tests locaux de succes/pannes.
 2. A faire : confirmer le schema DDL et la collation historiques sans donnees privees.
 3. A faire : execution Laravel isolee pour statuts, headers, erreurs et ordre SQL.
 4. A faire : comparaison HTTP Laravel/Next.js sur les memes fixtures, puis recette mobile.
-5. Fait localement : autres referentiels publics SQLite. Suite : comparaison et caracterisation Sanctum avant les routes protegees.
+5. Fait localement : referentiels, sessions et restauration serveur sur SQLite/MySQL. Suite : inscription au format mobile, puis recette sur appareil.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

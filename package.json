@@ -20,6 +20,7 @@
     "db:mysql:recipe": "node scripts/create-mysql-recipe.mjs",
     "test:mysql": "vitest run --config vitest.mysql.config.ts",
     "test:auth:http": "node scripts/smoke-auth-me.mjs",
+    "test:mobile-contract": "vitest run --config vitest.mobile.config.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
@@ -42,6 +43,7 @@
     "@types/react-dom": "19.3.0",
     "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
+    "axios": "1.23.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
     "typescript": "6.0.3",

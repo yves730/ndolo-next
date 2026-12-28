@@ -5,14 +5,18 @@
 Le verificateur et l'adaptateur commun SQLite/MySQL sont maintenant utilises
 par [GET /api/v1/auth/me](auth-me.md), premiere route protegee par Bearer.
 Le lot [login/logout](auth-sessions.md) fournit maintenant connexion, emission et
-revocation du jeton courant. La rotation Bearer est maintenant implementee ;
-les sessions cookies restent hors perimetre.
+revocation. Le [contrat mobile](mobile-session-contract.md) fait desormais
+autorite : le backend s'adapte au mobile inchange, avec familles gerees et
+preuve de refresh corps ; la branche Bearer seule conserve son contrat legacy.
+Les sessions cookies restent hors perimetre. Les descriptions d'adaptateurs
+ci-dessous documentent le socle historique, pas une dispense des controles de
+famille desormais requis sur tous les acces geres.
 Aucune donnee historique ou de production n'est lue.
 
-Les verifications locales comportent 341 tests standards et 72 tests MariaDB,
-ainsi qu'un smoke HTTP 200/401/503 sur un serveur de production local avec base
-temporaire. Aucun jeton reel n'est utilise. La parite Laravel/mobile et le
-resultat distant de CI MySQL 8.4 ne sont pas encore confirmes.
+Aucun total de tests ou resultat du nouveau contrat n'est annonce avant
+verification par le parent. Les preuves historiques ne valident pas les
+familles gerees, le protocole natif ni l'UI telephone. La parite runtime Laravel,
+le mobile publie et la CI MySQL distante exigent leurs propres preuves.
 
 Le depot verrouille laravel/sanctum v4.5.0, commit
 `a8f7ef1bd5f8b78159effa1ffae851b0dc72cd8b` (composer.lock).
@@ -42,7 +46,9 @@ sans nouvel algorithme de mot de passe ou de signature.
 - Owner existant exige ; pas de resolution dynamique de classe depuis la base.
 - expires_at applique ; limite globale optionnelle, desactivee par defaut comme
   config/sanctum.php:50. Une date d'expiration exactement egale a l'horloge est
-  acceptee ; la limite d'age globale est stricte, selon le Guard inspecte.
+  acceptee dans le Guard historique ; la limite d'age globale y est stricte.
+  Pour une famille geree, acces et famille sont expires des leur echeance :
+  cette exigence nouvelle prime sur la tolerance de frontiere legacy.
 - Dates sans fuseau interpretees en UTC, precision microseconde conservee.
 - Capacites separees de l'authentification : * ou correspondance exacte.
 - abilities null donne une liste vide, sans permission. JSON invalide ou valeurs
@@ -51,6 +57,14 @@ sans nouvel algorithme de mot de passe ou de signature.
 - Le resultat interne contient seulement tokenId, userId, abilities.
 - Les exceptions de stockage remontent a l'adaptateur HTTP : ne pas
   convertir une panne SQL en fausse erreur d'identifiants.
+
+Le socle de verification PAT ne suffit pas pour les tokens geres : revalider
+famille active, echeance absolue, lien owner/modele et empreinte
+`SHA256(hashMotDePasseUtilisateurStocke)`. Un changement de hash invalide famille
+et tous ses acces. Un PAT nomme `mobile_session` sans bridge est refuse,
+jamais accepte comme ancien PAT non gere. Toute malformation de hash de mot de
+passe, incompatibilite ou panne de stockage reste un 503 sur, sans logs/details.
+Ces controles s'appliquent aussi a me/profil/logout et au refresh Bearer seul.
 
 Les tests unitaires utilisent des repositories en memoire. Les tests d'integration
 utilisent des fichiers SQLite temporaires avec users et personal_access_tokens.
@@ -72,7 +86,9 @@ Le resultat est toujours une identite interne, jamais une ligne utilisateur.
   sans conversion JavaScript Number. Les valeurs au-dela de l'INTEGER SQLite signe
   sont refusees, pas arrondies vers une autre ligne.
 - Verification de l'existence du compte par SELECT 1 ; aucune lecture de mot de
-passe, OTP, push token ou profil n'est necessaire pour verifier un Bearer existant.
+  passe, OTP, push token ou profil n'etait necessaire au seul socle PAT legacy.
+  Le controle gere exige desormais la lecture de l'empreinte du hash stocke,
+  sans retourner ni journaliser celui-ci.
 - Aucune mise en cache persistante de jeton ; une revocation externe est observee
   au prochain appel. Le service logout est maintenant un appelant distinct en ecriture.
 - Aucun changement de last_used_at, updated_at ou last_seen_at. Ces effets du
@@ -96,9 +112,8 @@ des utilisateurs. Les donnees historiques et l'execution Laravel restent non ver
   complete dans une reponse JSON.
 - `../RaiNdolo/Modules/Core/app/Http/Controllers/api/AuthController.php:353-373` :
   /auth/me projette explicitement six champs utilisateur, profil et settings.
-- `../Ndolo-Mobile/services/api/client.ts:45-75` : refreshToken et format de
-  reponse incompatibles avec la rotation Sanctum actuelle. Rien ici ne pretend
-  corriger ce contrat ou emettre un refresh token.
+- `../Ndolo-Mobile/services/api/client.ts:45-77` : apres 401, JSON `{refreshToken}` hors intercepteur et credentials attendus a la racine. `authService.ts:94-108` attend la meme racine et peut joindre un Bearer expire. Le backend doit prendre la preuve corps comme autorite et fournir cette racine, pas exiger de modification mobile.
+- La source statique du vieux Laravel emet une enveloppe imbriquee et ne fournit pas cette preuve de recuperation. C'est une difference historique a conserver comme observation, pas le protocole normatif des sessions mobiles gerees.
 
 ## Jalons d'authentification
 
@@ -108,9 +123,9 @@ des utilisateurs. Les donnees historiques et l'execution Laravel restent non ver
 4. Traiter les sessions web, providers/morph maps et les erreurs HTTP explicitement.
 5. Fait pour me : last_used_at et users.last_seen_at transactionnels. Le
    verificateur seul reste sans ecriture ; evenement TokenAuthenticated non emule.
-6. Fait sur fixtures : login, me/profile, rotation Bearer, logout et refus du jeton
-   revoque. L'intercepteur et les anciens binaires restent a valider. Ne pas
-   confondre ID de compte, profil et jeton.
+6. Faire verifier par le parent login, me/profile, preuve corps native, branche
+   Bearer legacy, logout et refus des familles invalides. Une verification API
+   n'est pas une preuve d'UI complete ; ne pas confondre IDs compte/profil/jeton.
 7. Comparer avec l'execution de Laravel verrouille avant de basculer un client.
 
 Aucun nouveau filtre banni/actif/verifie n'est ajoute silencieusement dans le
@@ -123,10 +138,14 @@ MySQL exige un driver/adaptateur et des migrations propres, pas seulement une
 autre valeur DB_CONNECTION. `auth/sanctum-database.ts` utilise maintenant
 `database.ts` avec des appels asynchrones sur les deux moteurs : snapshot commun
 en lecture seule, projections explicites et verification de l'existence du owner.
-Il ne lit ni mot de passe ni profil et ne met a jour aucun champ d'activite.
+Historiquement il ne lisait ni hash de mot de passe ni profil et ne mettait a
+jour aucun champ d'activite. Les familles gerees ajoutent le controle
+d'empreinte/deadline/lien ; ne pas reutiliser le seul controle legacy en fallback.
 Le service me reutilise cette verification sur sa transaction d'ecriture,
-verrouille le compte puis le jeton et projette les donnees avant les deux updates
-d'activite. Cet ordre est commun au login et au logout pour eviter les inversions.
+verrouille le compte, puis la famille/session si geree, puis le jeton et projette
+les donnees avant les updates d'activite. Cet ordre owner avant famille puis PAT
+est commun aux operations pour eviter les inversions. Emission et lien de famille
+doivent etre atomiques et les preuves revalidees sous ces verrous.
 
 Les IDs sont lus et conserves comme chaines : maximum signe SQLite
 `9223372036854775807`, maximum unsigned MySQL `18446744073709551615`.
@@ -143,8 +162,35 @@ revocation et IDs longs ont ete testes sur MariaDB local. La CI MySQL 8.4 reste
 a confirmer. Cette integration ne valide pas encore les tokens historiques,
 les sessions cookies ni tous les effets du Guard Laravel. Voir evolution.md.
 
-La rotation ne cree pas de credential de recuperation distinct. Elle exige un
-Bearer valide, preserve abilities/expires_at du courant et ne touche pas les
-autres appareils. C'est un durcissement explicite par rapport aux valeurs par
-defaut legacy. Le service ne peut pas ressusciter un token expire. Voir le
-[contrat de restauration](session-restoration.md) pour le statut du mobile.
+La branche Bearer-only exige un PAT encore valide, preserve abilities et
+`expires_at` absolu explicite (NULL seulement si deja NULL en legacy non gere),
+ainsi que l'attachement de famille si gere. Elle remplace seulement ce PAT et
+garde le 200 imbrique, sans inventer un refresh credential inconnu en clair.
+
+La presence du champ JSON `refreshToken` selectionne au contraire exclusivement
+la preuve corps emise par le serveur : forme stricte minuscule
+`r1.UUIDv4.hex64`, secret aleatoire independant, hash seulement en DB. Une preuve
+invalide donne 401 meme avec Bearer valide, jamais de fallback ; un accessToken
+ne constitue pas une preuve. Une preuve valide peut recuperer apres expiration
+de l'acces, mais jamais apres revocation, expiration ou invalidation de famille.
+Le 200 corps ferme est a la racine `token`, `refreshToken`, `token_type: "Bearer"`.
+
+Famille : `AUTH_REFRESH_TTL_SECONDS=2592000` par defaut (30 jours absolus).
+Acces : `AUTH_ACCESS_TTL_SECONDS=900` par defaut (15 minutes), echeance clippee
+a celle de famille. Plages de configuration implementees par le parent, pas
+deduites de la source Laravel. Pas de prolongation au succes ni de reactivation.
+Preuve stable sans rotation : le refresh corps conserve les acces freres valides,
+afin de supporter les 401 paralleles sans singleflight mobile. Quota partage de
+30 succes par session/60 secondes, admission atomique puis 429/Retry-After.
+Une preuve volee reste reutilisable jusqu'a revocation/echeance : TLS production,
+absence de logs bruts et protection locale client sont indispensables. Le backend
+ne transforme pas AsyncStorage en SecureStorage.
+
+Login revoque toutes les familles et PATs du meme owner/modele avant creation
+atomique de la nouvelle famille/acces/lien. Logout gere ferme seulement la
+famille courante et tous ses PATs lies ; autres sessions independantes, owners
+et modeles restent intacts. Logout non gere supprime seulement le PAT courant.
+Voir les [sessions](auth-sessions.md) et le
+[contrat de restauration](session-restoration.md) pour les controles a verifier.
+Les limites UI/offline/503 du telephone restent distinctes du protocole wire
+adapte et ne sont pas une demande de changement mobile dans ce lot.

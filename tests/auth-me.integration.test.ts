@@ -7,7 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import publicFixture from "./fixtures/public-references.json";
-import authSchema from "./fixtures/sanctum-schema.json";
+import { authSchema } from "./support/sanctum-schema";
 import fixture from "./fixtures/auth-me.json";
 import expected from "./fixtures/auth-me.expected.json";
 import schema from "../contracts/auth-me-response.schema.json";
@@ -52,6 +52,7 @@ beforeEach(() => {
   vi.stubEnv("PUBLIC_STORAGE_URL", undefined);
   const db = new Database(path);
   try {
+    db.exec("BEGIN");
     db.exec("CREATE TABLE professions (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)");
     db.exec("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
     for (const sql of [...publicFixture.schema, ...authSchema.schema, ...fixture.sqliteSchema, ...publicFixture.data, ...fixture.data]) db.exec(sql);
@@ -59,6 +60,7 @@ beforeEach(() => {
       (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
       VALUES (101,?,501,'auth_token',?,'["*"]','2026-01-01 00:00:00')`)
       .run("Modules\\Core\\Models\\User", createHash("sha256").update(secret).digest("hex"));
+    db.exec("COMMIT");
   } finally { db.close(); }
 });
 

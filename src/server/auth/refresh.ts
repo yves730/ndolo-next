@@ -1,9 +1,10 @@
 import "server-only";
 import { withWriteDatabase } from "../database";
-import { UnauthenticatedError } from "./authenticated";
+import { UnauthenticatedError } from "./errors";
 import { getSanctumTokenLookup } from "./sanctum";
 import { verifySanctumForWrite } from "./sanctum-database";
 import { issuePersonalToken } from "./token-issuer";
+import { attachMobileAccess, managedSessionIdForAccess } from "./mobile-sessions";
 
 export async function refreshCurrentToken(credential: string, now = new Date()) {
   const lookup = getSanctumTokenLookup(credential);
@@ -11,6 +12,7 @@ export async function refreshCurrentToken(credential: string, now = new Date()) 
   return withWriteDatabase(async (database) => {
     const identity = await verifySanctumForWrite(credential, database, { now });
     if (identity === null) throw new UnauthenticatedError();
+    const sessionId = await managedSessionIdForAccess(database, identity);
     const tokenId = database.dialect === "sqlite" ? BigInt(identity.tokenId) : identity.tokenId;
     const userId = database.dialect === "sqlite" ? BigInt(identity.userId) : identity.userId;
     const [policy] = await database.all(`SELECT expires_at FROM personal_access_tokens WHERE id = ?${database.dialect === "mysql" ? " FOR UPDATE" : ""}`, [tokenId]);
@@ -20,9 +22,12 @@ export async function refreshCurrentToken(credential: string, now = new Date()) 
     const deleted = await database.run("DELETE FROM personal_access_tokens WHERE id=? AND token=? AND tokenable_type=? AND tokenable_id=?",
       [tokenId, lookup.hash, "Modules\\Core\\Models\\User", userId]);
     if (deleted !== 1) throw new UnauthenticatedError();
-    return issuePersonalToken(database, identity.userId, now, {
+    const issued = await issuePersonalToken(database, identity.userId, now, {
       abilities: identity.abilities,
       expiresAt: policy.expires_at,
+      name: sessionId ? "mobile_session" : "auth_token",
     });
+    if (sessionId) await attachMobileAccess(database, sessionId, issued.token.split("|")[0], now);
+    return issued;
   });
 }

@@ -6,6 +6,7 @@ import {
   type SanctumTokenRecord,
   type SanctumVerificationOptions,
 } from "./sanctum";
+import { validateManagedAccess } from "./mobile-sessions";
 
 function databaseId(value: string, dialect: ReadDatabase["dialect"]): string | bigint | null {
   if (value.length === 0 || /[^0-9]/.test(value)) return null;
@@ -20,6 +21,7 @@ function tokenRecord(row: Record<string, unknown> | undefined): SanctumTokenReco
   if (row === undefined) return null;
   if (
     typeof row.id !== "string" ||
+    typeof row.name !== "string" ||
     typeof row.tokenable_type !== "string" ||
     typeof row.tokenable_id !== "string" ||
     typeof row.token !== "string" ||
@@ -31,6 +33,7 @@ function tokenRecord(row: Record<string, unknown> | undefined): SanctumTokenReco
   }
   return {
     id: row.id,
+    name: row.name,
     tokenable_type: row.tokenable_type,
     tokenable_id: row.tokenable_id,
     token: row.token,
@@ -59,7 +62,7 @@ export async function verifySanctumOnDatabase(
 
     const key = lookup.tokenId === null ? lookup.hash : databaseId(lookup.tokenId, database.dialect);
     if (key === null) return null;
-    const rows = await database.all(`SELECT CAST(id AS CHAR) AS id, tokenable_type,
+    const rows = await database.all(`SELECT CAST(id AS CHAR) AS id, name, tokenable_type,
       CAST(tokenable_id AS CHAR) AS tokenable_id, token, abilities, created_at, expires_at
       FROM personal_access_tokens WHERE ${lookup.tokenId === null ? "token" : "id"} = ? LIMIT 1${lockToken && database.dialect === "mysql" ? " FOR UPDATE" : ""}`, [key]);
     const candidate = tokenRecord(rows[0]);
@@ -72,11 +75,13 @@ export async function verifySanctumOnDatabase(
       ownerExists = owners.length !== 0;
     }
 
-    return verifySanctumPersonalToken(credential, {
+    const identity = verifySanctumPersonalToken(credential, {
       findById: () => candidate,
       findByHash: () => candidate,
       hasUser: () => ownerExists,
     }, options);
+    if (identity && !await validateManagedAccess(database, identity, candidate.name!, options.now ?? new Date(), lockToken)) return null;
+    return identity;
 }
 
 export async function verifySanctumForWrite(

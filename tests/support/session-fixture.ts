@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import Database from "better-sqlite3";
 import references from "../fixtures/public-references.json";
-import auth from "../fixtures/sanctum-schema.json";
+import { authSchema } from "./sanctum-schema";
 import me from "../fixtures/auth-me.json";
 import attempts from "../fixtures/login-attempts-schema.json";
 import passwords from "../fixtures/php-passwords.json";
@@ -14,9 +14,10 @@ export const sessionNow = new Date("2026-01-02T03:04:05.987Z");
 export function createSqliteSessionFixture(path: string) {
   const database = new Database(path);
   try {
+    database.exec("BEGIN");
     database.exec("CREATE TABLE professions (id INTEGER PRIMARY KEY,name TEXT NOT NULL UNIQUE)");
     database.exec("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
-    for (const sql of [...references.schema, ...auth.schema, ...me.sqliteSchema, ...attempts.schema, ...references.data, ...me.data]) database.exec(sql);
+    for (const sql of [...references.schema, ...authSchema.schema, ...me.sqliteSchema, ...attempts.schema, ...references.data, ...me.data]) database.exec(sql);
     database.prepare("UPDATE users SET password=? WHERE id=501").run(sessionHash);
     const insert = database.prepare(`INSERT INTO personal_access_tokens
       (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
@@ -27,5 +28,6 @@ export function createSqliteSessionFixture(path: string) {
       [103, 702, "auth_token", "synthetic-other-owner", "Modules\\Core\\Models\\User"],
       [104, 501, "auth_token", "synthetic-other-model", "Unrelated\\Model"],
     ] as const) insert.run(id, type, owner, name, createHash("sha256").update(secret).digest("hex"));
+    database.exec("COMMIT");
   } finally { database.close(); }
 }

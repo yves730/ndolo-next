@@ -2,9 +2,13 @@
 
 ## Scope and evidence
 
-This document describes the implemented login/logout contract on SQLite/MySQL.
-Local results are recorded below and in [the evolution log](evolution.md).
-No live Laravel, production-data or published-mobile parity is asserted.
+This document describes the login/logout target on SQLite/MySQL. The user
+decision is authoritative: adapt the backend to the unchanged mobile, not the
+reverse. See [the mobile session contract](mobile-session-contract.md) and
+[OpenAPI](../contracts/openapi.json). Historical evidence in
+[the evolution log](evolution.md) does not validate this new contract.
+No new runtime results, live Laravel or published-mobile parity are asserted
+before parent verification.
 
 Sources read:
 
@@ -13,11 +17,12 @@ Sources read:
 - `../Ndolo-Mobile/services/auth/authService.ts`: unwraps `response.data.data`, stores `token`, calls logout without a body and clears local tokens in `finally`.
 - [auth/me contract](auth-me.md) and [Sanctum compatibility](sanctum-compatibility.md): existing projection, token verification and owner namespace.
 
-Older scope statements in those documents describe their earlier lots, not proof
-that the session target here has shipped. No cookie sessions, logout-all route,
-refresh, reset, OTP, provider login or implicit role/ban filtering is added here.
-The mobile refresh flow remains a separate lot. Its optional `refreshToken`
-handling does not justify returning a refresh token from login. Existing mobile
+Older scope statements describe earlier lots, not proof that the session target
+has shipped. Managed refresh families now form part of the target; cookie
+sessions, a logout-all route, reset, OTP, provider login and implicit role/ban
+filtering remain outside it. Login MUST return refreshToken in its existing
+data envelope so the unchanged mobile can persist both credentials. Refresh
+with JSON body proof returns credentials at ROOT, not under data. Existing mobile
 response logging and Laravel request logging are not behavior to reproduce:
 passwords, credentials and complete private payloads must not be logged.
 
@@ -61,10 +66,11 @@ enumeration leak. This is response-shape parity, not a claim of equal timing.
 The safe 503 reuses `ReferenceUnavailable`, without SQL, hash, exception or account
 details. OpenAPI leaves the parser-error bodies unspecified, not invented.
 
-Login `data` contains exactly the five `me` fields plus `token` and `token_type`:
+Login `data` contains exactly the five `me` fields plus `token`, `token_type`
+and REQUIRED `refreshToken`:
 `user`, nullable `profile`, `subscription_enabled`, nullable
 `subscription_alternative_message`, `available_payment_methods`, `token` and
-`token_type: "Bearer"`. Reuse the complete `projectAuthMe` projection and its
+`token_type: "Bearer"`, `refreshToken`. Reuse the complete `projectAuthMe` projection and its
 public settings semantics, dates, exclusions and failure behavior. Do not return
 only an account stub or silently replace a failed profile/settings read.
 
@@ -77,14 +83,21 @@ with `addSchema`, despite its existing URN `$id`.
 
 The wire token matches `^[0-9]+\|[^\s,]+$`: decimal ID, pipe, nonempty opaque
 secret without whitespace or commas. Do not fix its length or expose a CRC
-format as a client requirement. No `refreshToken` is returned.
+format as a client requirement. The independent refresh credential is strictly
+lowercase `r1.UUIDv4.hex64`, with UUID version/variant checked and a separate
+32-byte random secret. Store only its SHA-256 hash in DB. See the mobile contract
+for the exact pattern, stable proof policy and closed root refresh response.
 
 `POST /api/v1/auth/logout` takes no body and requires a single Bearer credential.
 Missing, invalid, expired or revoked credentials give 401 with
 `WWW-Authenticate: Bearer`. A successful deletion returns 200, not 204.
-Only the current token is deleted, scoped by token ID, owner ID and the exact
-`Modules\Core\Models\User` model namespace. Other tokens, owners and polymorphic models remain
-untouched. Replaying the deleted credential must fail. Local mobile cleanup in
+For a managed PAT, close the current family and revoke ALL its linked PATs and
+its refresh proof atomically, scoped by immutable token/family IDs, owner ID and
+the exact `Modules\Core\Models\User` model namespace. Other independent sessions
+of that owner, other owners and polymorphic models remain untouched. Unmanaged
+legacy logout still deletes only the current PAT. A `mobile_session` PAT without
+its bridge is denied, never treated as unmanaged. Replaying a revoked access or
+refresh credential must fail. Local mobile cleanup in
 `finally` is not evidence of server-side revocation when the server returns 503.
 
 ## Resource bounds and password verification
@@ -128,9 +141,19 @@ Generate each secret from 32 cryptographically random bytes encoded as hex,
 with configured `SANCTUM_TOKEN_PREFIX` included in the secret. Store only the
 SHA-256 hash of the complete prefixed secret; return `id|secret` only after
 commit. Sanctum verifies that hash, so duplicating its CRC entropy decoration
-is unnecessary. Token abilities are `["*"]` and `expires_at` is NULL, matching
-the current manual source. Existing verifier/global expiry policy still applies;
-NULL is not a promise to bypass that policy. No remember-dependent expiry.
+is unnecessary. New token abilities are `["*"]`; unlike the old Laravel static
+source, managed accesses have explicit finite expiry. Family absolute lifetime
+is `AUTH_REFRESH_TTL_SECONDS` (default `2592000`, 30 days) and access lifetime
+is `AUTH_ACCESS_TTL_SECONDS` (default `900`, 15 minutes), clipped to the family
+deadline. Configuration ranges are owned by the parent backend implementation;
+invalid configuration fails safely before revocation. Existing global expiry
+policy still applies. No remember-dependent expiry, sliding deadline or
+reactivation. Family proof stays stable until revocation/expiry; body refresh
+does not revoke valid sibling accesses, allowing parallel 401 recovery without
+mobile singleflight. This intentionally retains stolen-proof replay risk until
+revocation/expiry, not a promise of refresh rotation/replay detection.
+Production TLS is mandatory; SecureStorage is a client-side defense that the
+backend cannot implement on behalf of the unchanged AsyncStorage client.
 Prefixes must be at most 128 printable ASCII characters without comma/whitespace;
 an invalid configuration fails before any old token is revoked.
 
@@ -139,8 +162,8 @@ The write sequence must preserve these boundaries:
 1. Parse and validate input, atomically admit against shared counters, read the candidate account/hash and perform bounded password verification outside the write transaction.
 2. Start the write transaction and lock/recheck the account identity and unchanged stored password hash. Never issue a token using a stale verified password after a concurrent password change.
 3. Project the entire `projectAuthMe` DTO, including profile relations and public settings, within that transaction before revoking tokens.
-4. Revoke ALL personal access tokens for that account ID AND exact owner model namespace, then insert the replacement token with a bound owner and hashed secret.
-5. Commit all session changes or none. Only then return the complete success DTO and plaintext credential; never log it.
+4. Revoke ALL prior managed families AND personal access tokens for that account ID AND exact owner model namespace. Create a new family with SHA-256 fingerprint of the stored user password hash, absolute deadline and hashed refresh secret; insert the mobile_session PAT and its family link atomically. Preserve unrelated owners/models.
+5. Commit all session changes or none. Only then return the complete success DTO and both plaintext credentials; never log them.
 
 A projection failure, changed-hash recheck failure, delete/insert failure or
 commit failure must never leave a partially rotated session or return success.
@@ -149,54 +172,60 @@ failed login transaction. Laravel currently commits rotation before constructing
 its success payload; preventing that post-commit payload failure is an explicit
 correction, not an accidental compatibility difference.
 
-Logout must revalidate the immutable authenticated token/owner under its write
-transaction and delete only that credential. Test owner/model swaps and concurrent
-revocation so the implementation cannot delete an unrelated row by token ID alone.
-All write-side session operations lock account before token rows on MySQL.
-Me/logout first observe the credential, lock that owner, then verify it again
-under token lock. This avoids an inverted lock order against login rotation.
+Logout must revalidate the immutable token/owner/family under its transaction.
+Test owner/model/link swaps and concurrent revocation so no unrelated row can
+be deleted by token ID alone. All session operations lock owner/user before
+family/session, then token rows. Me/profile/logout and both refresh branches
+must reject revoked/expired/password-invalid families; store
+`SHA256(storedUserPasswordHash)` and invalidate family plus all its accesses
+on password-hash change. Missing bridge for name `mobile_session` denies access.
+Hash incompatibility and storage/native failures remain safe 503 without logs.
+
+Presence of JSON `refreshToken` selects authoritative body proof, even with an
+expired or valid Bearer: invalid proof is 401, never Bearer fallback. Without
+that field the existing Bearer-only rotation retains its nested envelope,
+abilities, explicit absolute expiry and family attachment if managed, with no
+unknown plaintext refresh credential returned. Body refresh returns ONLY root
+`token`, stable `refreshToken`, `token_type: "Bearer"`. It issues/links atomically
+without revoking valid siblings or extending family life. A shared session
+window admits 30 successful refresh attempts per 60 seconds across workers
+and managed branches, then 429/Retry-After; failures/rollbacks do not count as
+successful issuance. Expired accesses cannot authenticate, but active family
+proof recovers. See the mobile contract for all failure and concurrency cases.
 
 ## Migration and recipe boundaries
 
-Migration `003` is additive and limited to the minimal shared rate-counter schema
-needed by this lot; retain existing migration checksums. Provide only the minimal
-SQLite/MySQL recipe plumbing for those counters. Do not expand this into a full
-user/token migration or seed credentials. No users, passwords or tokens belong
-in public recipe seeds. Synthetic authentication fixtures belong only in isolated
-test databases. The implemented 003 migration preserves the 001/002 checksums.
-Its bucket keys are pseudonymous, not anonymous; stale rows are pruned on window
-rollover with a one-day retention threshold. No real credential is seeded.
+Historical migration `003` covers shared login counters only; retain existing
+migration checksums. Managed families, password fingerprints, PAT bridges and
+session refresh quotas require additive SQLite/MySQL persistence owned by the
+parent implementation, not a claim that 003 already provides them. Do not seed
+credentials or expand public recipe fixtures into real authentication accounts.
+No users, passwords or tokens belong in public recipe seeds. Synthetic fixtures
+belong only in isolated test databases. Counter keys are pseudonymous, not
+anonymous. No raw credential/hash/private payload values belong in logs.
 
 ## Validation checklist
 
 The following remains the acceptance checklist; completed evidence is listed
 separately below so unexecuted environments are not mistaken for passed tests.
 
-1. Validate OpenAPI JSON and response schemas with the external auth/me alias registered; accept profile-null and full-profile login responses, reject extra fields, missing settings, malformed tokens and refresh tokens. Preserve all existing public-reference and `me` contracts.
+1. Validate OpenAPI JSON and response schemas with the external auth/me alias registered; accept profile-null and full-profile login with REQUIRED refreshToken, reject missing refreshToken, extra fields, missing settings and malformed credentials. Validate closed root body-refresh versus nested Bearer-only oneOf. Preserve public-reference and me contracts.
 2. Exercise real HTTP login parsing: media type, malformed JSON, bounded streaming with missing/false length, exact 16 KiB boundary, required fields, password 8/1024 boundaries, Laravel remember values and boolean alias. Confirm 400/413/415/422 and cache headers.
 3. Verify supported synthetic bcrypt (including PHP `$2y$`) and Argon hashes with correct/wrong passwords; reject malformed/unsupported and over-budget hashes as 503 before unbounded native work. Confirm no rehash and maximum four active native calls.
-4. Compare unknown-email and wrong-password 401 bodies; verify successful login has exactly the full `me` DTO plus Bearer token. Exercise accounts without profiles and with no additional role/ban filter.
+4. Compare unknown-email and wrong-password 401 bodies; verify successful login has exactly the full me DTO plus Bearer token/type and refreshToken. Exercise accounts without profiles and with no additional role/ban filter.
 5. Check five account attempts and sixty global attempts per fixed window, including successful attempts; verify the next request gets 429, integer `Retry-After`, recovery after rollover, validation failures not counted, lowercase-email pseudonyms, spoofed XFF ignored, shared counters across independent workers and concurrent admission without overshoot.
-6. Login with multiple existing same-owner tokens and unrelated owners/models. Verify all same-owner tokens are revoked, unrelated rows survive, only the new secret hash is persisted, prefix participates in verification, abilities are `*`, expiry is NULL and remember flags do not change it.
+6. Login with prior same-owner families/PATs and unrelated owners/models. Verify all same-owner families/PATs are revoked, unrelated rows survive, only hashes are persisted, prefix participates in verification, abilities are *, finite access expiry is clipped to absolute family expiry and remember flags do not change TTL.
 7. Inject profile/settings failures, changed password between verify and lock, token deletion/insertion failure and transaction failure. Confirm 503 without leaked details or partial rotation. Test concurrent logins under each engine's locking semantics.
-8. Use the issued token for real HTTP `me`, logout without a body, then replay both `me` and logout to observe 401. Verify other-owner/model tokens survive, invalid/expired credentials cause no deletion, and storage failure returns safe 503 without a partial delete.
-9. Apply and rerun migration 003 and recipe setup; confirm idempotence, unchanged 001/002 checksums, minimal counters and no seeded users/tokens. Run lint, typecheck, standard tests, MySQL integration tests, build and the expanded `test:auth:http` journey.
+8. Exercise native JSON body refresh without Bearer and with expired Bearer, invalid body proof with valid Bearer (401, no fallback), stable proof under concurrent 401s, sibling access survival, shared quota/Retry-After, absolute deadlines and password invalidation. Verify managed logout closes only current family/all linked PATs, legacy logout only current PAT, missing bridge denies and rollback is atomic.
+9. Apply/rerun additive migrations and recipe setup, retaining prior checksums and no seeded credentials. Parent must run lint, typecheck, standard/MySQL tests, build and native-protocol HTTP journeys. Separate those results from actual phone UI/offline/503 acceptance.
 
-## Verified local results
+## Evidence boundary
 
-- `npm run check`: lint, TypeScript, 320 standard tests and production build passed.
-- `npm run test:mysql`: 47 MariaDB 10.11 tests passed, including 12 session cases.
-- 53 password tests use independent PHP bcrypt/Argon fixtures, including Unicode.
-- SQLite tests verify projection/insertion failure rollback, changed password
-  rejection, owner/model isolation, bounded parsing and shared account/global quotas.
-- MariaDB tests also verify simultaneous rotations, consistent login/me locks,
-  concurrent quota reservation and rollback of insertion/deletion failures.
-- `npm run test:auth:http`: real production server login -> me -> logout -> 401,
-  safe 503 on storage failure and quota 429/Retry-After, on a temporary database.
-- Migration and public seed reruns verified checksums without overwrites.
-
-PHP-generated fixtures are synthetic and low-cost for testing, not recommended
-production password settings. The test does not create usable accounts in the
-main recipe. Live Laravel, remote MySQL CI and published-mobile parity still
-require their own evidence. Native bcrypt/Argon binaries must be available for
-the target Node/platform, and persisted hash parameters must be checked before rollout.
+No test totals or completed results are asserted for this new contract until
+parent verification. Historical login-only evidence is not evidence of managed
+refresh recovery. PHP fixtures must stay synthetic and low-cost, not recommended
+production settings; native bcrypt/Argon availability and stored hash budgets
+must be checked before rollout. Native API protocol testing does not prove
+all phone UI, identity reconstruction or offline/503 behavior. Those independent
+limitations cannot be fixed by server transport and are not a demand to change
+mobile wire handling. No mobile file is edited here.

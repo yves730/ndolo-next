@@ -40,7 +40,7 @@ beforeEach(() => {
   vi.stubEnv("DB_DATABASE", path);
   vi.stubEnv("DB_FOREIGN_KEYS", "true");
   vi.stubEnv("DB_URL", undefined);
-  execute([...fixture.schema, ...fixture.data].join(";\n"));
+  execute(`BEGIN;\n${[...fixture.schema, ...fixture.data].join(";\n")};\nCOMMIT`);
 });
 
 afterEach(() => {

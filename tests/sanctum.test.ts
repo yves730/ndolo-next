@@ -26,6 +26,7 @@ beforeEach(() => {
     id: "101",
     tokenable_type: "Modules\\Core\\Models\\User",
     tokenable_id: "501",
+    name: "auth_token",
     token: createHash("sha256").update(plaintext).digest("hex"),
     abilities: '["*"]',
     created_at: "2026-01-01 00:00:00",
@@ -119,7 +120,7 @@ describe.each(["sqlite", "mysql"] as const)("async Sanctum adapter (%s), synthet
     expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
   });
 
-  it.each(["id", "tokenable_id", "token", "abilities", "created_at", "expires_at"])(
+  it.each(["id", "tokenable_id", "name", "token", "abilities", "created_at", "expires_at"])(
     "reports incompatible storage shapes for %s",
     async (field) => {
       all.mockReset().mockResolvedValueOnce([{ ...record, [field]: 42 }]);

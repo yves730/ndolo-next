@@ -4,10 +4,10 @@ import type { LoginCredentials } from "./login-input";
 import { reserveLoginAttempt } from "./login-rate-limit";
 import { verifyDummyPassword, verifyLaravelPassword } from "./password";
 import { projectAuthMe } from "./me-profile";
-import { UnauthenticatedError } from "./authenticated";
+import { UnauthenticatedError } from "./errors";
 import { getSanctumTokenLookup } from "./sanctum";
 import { verifySanctumForWrite } from "./sanctum-database";
-import { issuePersonalToken } from "./token-issuer";
+import { createMobileSession, revokeAccessMobileSession, revokeUserMobileSessions } from "./mobile-sessions";
 
 export class InvalidCredentialsError extends Error {}
 
@@ -33,8 +33,9 @@ export async function loginAccount(credentials: LoginCredentials, now = new Date
     const [locked] = await database.all(`SELECT password FROM users WHERE id = ? LIMIT 1${database.dialect === "mysql" ? " FOR UPDATE" : ""}`, [userId]);
     if (!locked || locked.password !== account.password) throw new InvalidCredentialsError();
     const data = await projectAuthMe(database, { userId: account.id as string }, now);
+    await revokeUserMobileSessions(database, account.id as string, now);
     await database.run("DELETE FROM personal_access_tokens WHERE tokenable_type=? AND tokenable_id=?", ["Modules\\Core\\Models\\User", userId]);
-    return { ...data, ...await issuePersonalToken(database, account.id as string, now) };
+    return { ...data, ...await createMobileSession(database, account.id as string, account.password as string, now) };
   });
 }
 
@@ -44,6 +45,7 @@ export async function logoutCurrentToken(credential: string, now = new Date()): 
   await withWriteDatabase(async (database) => {
     const identity = await verifySanctumForWrite(credential, database, { now });
     if (identity === null) throw new UnauthenticatedError();
+    if (await revokeAccessMobileSession(database, identity, now)) return;
     const tokenId = database.dialect === "sqlite" ? BigInt(identity.tokenId) : identity.tokenId;
     const userId = database.dialect === "sqlite" ? BigInt(identity.userId) : identity.userId;
     const deleted = await database.run("DELETE FROM personal_access_tokens WHERE id=? AND token=? AND tokenable_type=? AND tokenable_id=?", [tokenId, lookup.hash, "Modules\\Core\\Models\\User", userId]);

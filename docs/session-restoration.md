@@ -2,13 +2,14 @@
 
 ## Portee et preuves
 
-Ce lot definit `GET /api/v1/profile` et `POST /api/v1/auth/refresh`, tous deux
-proteges par le Bearer Sanctum existant. Il complete les contrats
-[me](auth-me.md), [login/logout](auth-sessions.md) et
-[Sanctum](sanctum-compatibility.md), sans nouvelle famille de credentials ni
-migration de schema DB. Les anciennes exclusions de refresh dans ces documents
-decrivent leur lot precedent. Les resultats locaux sont consignes plus bas ; ni
-execution Laravel ni validation du mobile publie ne sont revendiquees.
+Ce document couvre `GET /api/v1/profile` (Bearer) et les deux branches de
+`POST /api/v1/auth/refresh`. La decision utilisateur est d'adapter le backend
+au mobile inchange. Le [contrat mobile](mobile-session-contract.md) fait autorite
+pour les familles gerees, leurs preuves et leurs durees, avec
+[OpenAPI](../contracts/openapi.json), [login/logout](auth-sessions.md) et
+[Sanctum](sanctum-compatibility.md). Les anciennes exclusions de preuve corps
+ou de migration ne sont plus normatives. Aucune validation runtime du nouveau
+contrat, de Laravel ou du mobile publie n'est revendiquee par cette mise a jour.
 
 Sources locales consultees (chemins et lignes de reference lors de la lecture) :
 
@@ -20,7 +21,7 @@ Sources locales consultees (chemins et lignes de reference lors de la lecture) :
 - [AuthController.refresh](../../RaiNdolo/Modules/Core/app/Http/Controllers/api/AuthController.php), lignes 387-413 : suppression du jeton courant, emission et enveloppe `data` ; exceptions legacy non reproduites.
 - [Projection me du pilote](../src/server/auth/me-profile.ts) et [contrat me](auth-me.md) : champs de base, dates, URL du disque public et exclusions privees.
 - [Client Axios mobile](../../Ndolo-Mobile/services/api/client.ts), lignes 20-26 et 45-77 : injection du Bearer stocke et tentative automatique de refresh apres 401.
-- [Service auth mobile](../../Ndolo-Mobile/services/auth/authService.ts), lignes 94-108 : refresh explicite et lecture actuelle du token au mauvais niveau.
+- [Service auth mobile](../../Ndolo-Mobile/services/auth/authService.ts), lignes 13-34 et 94-108 : login deballe `response.data.data || response.data` ; refresh explicite attend les credentials a la racine.
 - [Restauration Redux](../../Ndolo-Mobile/store/slices/authSlice.ts), lignes 138-204 : dispatch profil, reconstruction du compte et nettoyage des tokens sur echec.
 - [Service profil mobile](../../Ndolo-Mobile/services/profile/profileService.ts), methode `getProfile`, et [slice profil](../../Ndolo-Mobile/store/slices/profileSlice.ts), thunk `fetchProfile` : lecture du profil propre.
 
@@ -76,7 +77,9 @@ conservent les accents une fois le JSON decode.
 | Profil 404 | `{"success":false,"message":"Profil non configur\u00e9"}` |
 | Les deux 401 | `{"message":"Unauthenticated."}` |
 | Les deux 503 | `{"success":false,"message":"Service temporarily unavailable"}` |
-| Refresh 200 | `{"success":true,"message":"Token rafra\u00eechi avec succ\u00e8s","data":{"token":"123|opaque-secret","token_type":"Bearer"}}` |
+| Refresh Bearer seul 200 | `{"success":true,"message":"Token rafra\u00eechi avec succ\u00e8s","data":{"token":"123|opaque-secret","token_type":"Bearer"}}` |
+| Refresh corps 200 | Racine fermee `token`, `refreshToken`, `token_type: "Bearer"`, sans `data` |
+| Refresh gere 429 | `{"success":false,"message":"Trop de tentatives. Reessayez plus tard."}`, avec `Retry-After` entier positif |
 
 Le token de l'exemple est synthetique. Le 404 n'a pas de champ `data` : contrairement
 a me, un profil absent ne donne pas un succes avec `profile: null`. Un profil
@@ -92,89 +95,49 @@ qui peut suivre toute authentification, meme si le controleur echoue ensuite.
 
 ## POST refresh
 
-Le seul moyen d'authentification est un Bearer encore valide. Un Bearer absent,
-malforme, invalide, expire ou revoque donne le 401 standard. Un `refreshToken`
-dans le corps n'authentifie jamais. Le corps n'est ni requis ni parse ; meme un
-corps non JSON est ignore si le Bearer est valide. Aucun cookie, OTP, login ou
-register supplementaire n'est implemente automatiquement par ce lot.
+Le champ `refreshToken` present selectionne exclusivement la preuve corps,
+meme avec un Bearer expire ou valide joint. Le 200 est a la racine comme
+l'attendent les deux chemins mobiles. Une preuve invalide donne 401 sans
+fallback Bearer. Sans ce champ, seul un Bearer valide autorise la branche
+legacy imbriquee. Aucun acces, alias `accessToken` ou secret non emis par le
+serveur ne constitue une preuve de refresh. Les deux schemas 200 sont fermes.
 
-Le succes ferme la racine a `success`, `message`, `data` et ferme `data` aux deux
-seuls champs `token` et `token_type: "Bearer"`. Le token est `id|secret` avec un
-identifiant decimal et un secret opaque non vide, sans longueur fixe ni format
-CRC impose. Il n'y a ni alias `token` a la racine, ni `refreshToken` a aucun
-niveau, ni DTO utilisateur/profil/settings. Ne jamais journaliser le credential.
+La famille geree dure 30 jours absolus par defaut
+(`AUTH_REFRESH_TTL_SECONDS=2592000`) ; chaque nouvel acces dure au plus
+15 minutes (`AUTH_ACCESS_TTL_SECONDS=900`), clippe a l'echeance de famille.
+La preuve stricte `r1.UUIDv4.hex64` reste stable, hashee seulement en DB.
+Pas de rotation de refresh, de prolongation au succes ou de reactivation.
+Le refresh corps ne supprime pas les acces freres encore valides : les 401
+paralleles sans singleflight sont recuperables dans la limite partagee de
+30 succes par session et par 60 secondes, puis 429/Retry-After.
+Le risque de reutilisation d'une preuve volee jusqu'a revocation/echeance est
+explicite ; TLS production et absence de logs bruts sont obligatoires.
 
-La rotation suit les garanties suivantes :
+Toutes les operations verrouillent owner/utilisateur avant famille/session
+puis PAT, revalident l'identite et emettent/lient atomiquement avant retour.
+La branche Bearer seule remplace seulement le PAT courant et conserve
+abilities, expiration absolue explicite et attachement gere le cas echeant.
+Elle ne peut pas retourner une preuve inconnue en clair. Un PAT nomme
+`mobile_session` sans bridge est refuse et non traite comme legacy.
+L'empreinte `SHA256(hashMotDePasseStocke)` invalide famille et acces apres
+changement de mot de passe. Malformation de hash ou stockage incompatible
+reste un 503 sur sans details/logs, pas une erreur de mot de passe 401.
+Voir le contrat mobile pour les garanties completes et les configurations.
 
-1. Observer l'identite via le verifier Sanctum existant, ouvrir la transaction et prendre les verrous dans l'ordre utilisateur puis token, comme les autres operations de session.
-2. Revalider sous ces verrous le token toujours courant, son secret, sa validite, son proprietaire et son namespace de modele immuables. Une verification faite avant les verrous ne suffit pas contre une revocation/rotation concurrente.
-3. Supprimer uniquement le token authentifie et inserer son remplacement dans la meme transaction. Ne toucher ni aux tokens des autres appareils du meme compte, ni aux autres proprietaires ou modeles.
-4. Conserver les capacites/abilities d'origine et la valeur absolue `expires_at`, y compris NULL si elle etait deja NULL. Decision de securite recommandee retenue par ce lot : ne pas escalader vers `['*']` et ne pas effacer une expiration finie, contrairement a une emission legacy avec valeurs par defaut. La politique globale d'expiration existante continue de s'appliquer ; refresh ne ressuscite jamais un token expire.
-5. Ne renvoyer le nouveau credential qu'apres commit. Toute erreur d'emission, suppression, insertion ou stockage impose rollback et 503 sur, sans mutation ni activite partielle. L'ancien reste utilisable sous sa validite inchangee, sauf expiration naturelle ou revocation concurrente independante.
+## Verification a effectuer
 
-Une rotation reussie rend l'ancien token inutilisable. Deux refresh concurrents
-du meme token ne doivent pas tous deux emettre un credential valide. Cette
-operation reutilise les tables existantes ; aucune migration DB, nouveau secret
-de recuperation ou famille de refresh credentials n'est requise.
+- Valider schemas profil/me/login et `oneOf` refresh fermes, champ refresh login requis, headers cache/401/429 et absence de donnees privees.
+- Tester profil absent 404 sans activite, panne 503 sans activite, isolation du proprietaire et absence de requetes de projection user/settings ; preserver les deux bases URL et l'absence d'appels reseau/fichiers.
+- Executer le protocole mobile natif : login, acces expire, refresh JSON sans Bearer puis avec Bearer expire, profil/me avec acces recupere ; une preuve invalide avec Bearer valide doit donner 401.
+- Verifier famille expiree/revoquee/invalidee par mot de passe, bridge manquant, credentials malformes, concurrence sans suppression des acces freres, quota atomique et aucune prolongation.
+- Verifier rotation Bearer-only imbriquee, conservation abilities/echeance/attachement, isolation owner/modele/session et rollback d'emission/lien sur SQLite/MySQL.
+- Tester login revoquant les anciennes familles/PATs, logout gere fermant seulement la famille courante et logout legacy supprimant seulement le PAT courant.
 
-## Mobile : ecarts a corriger
-
-La restauration source lit le Bearer persiste puis dispatch `fetchProfile()` ;
-le service effectue `GET /profile`, et l'intercepteur Axios ajoute le Bearer
-stocke. Ce chemin est la motivation du endpoint, pas la preuve qu'un binaire
-mobile publie a ete valide.
-
-L'intercepteur automatique apres 401 utilise `axios.post` hors du client
-intercepte, envoie seulement `{refreshToken}` avec les headers de configuration,
-et attend `token` a la racine. Ce protocole ne correspond pas au contrat protege
-par Bearer ; un Bearer deja invalide ne peut de toute facon pas autoriser refresh.
-Le rendre public ou accepter le corps comme credential serait un changement de
-modele de securite, pas une correction backend compatible et sure. Cet ecart ne
-peut donc pas etre resolu proprement par le seul backend de ce lot.
-
-Le service explicite `authService.refreshToken()` passe par le client qui peut
-injecter le Bearer valide, mais lit lui aussi `response.data.token` au lieu de
-`response.data.data.token`. Il doit parser l'enveloppe imbriquee et stocker le
-nouveau token ; le backend ne doit pas ajouter d'alias pour masquer cette erreur.
-
-Correctifs clients concrets encore en attente, hors des fichiers de ce lot :
-
-1. Aligner le refresh explicite sur le Bearer courant valide et le parsing `response.data.data.token` / `token_type`, sans dependance a un `refreshToken` inexistant.
-2. Revoir l'automatisme 401 : ne pas tenter une recuperation par corps sur une route Bearer ni boucler les retries. Une vraie recuperation apres expiration exige un protocole distinct explicitement concu et valide ; sinon demander une reconnexion.
-3. Ne pas reconstruire `User.id` depuis `profileResult.id` : c'est l'ID de profil, pas l'ID utilisateur. Utiliser `GET /auth/me` ou l'identite utilisateur fiable du login ; ne pas inventer un email vide ou confondre `isActive` et verification du compte.
-4. Distinguer 401, profil absent 404, 503 et panne reseau dans la restauration. Le code actuel efface les credentials pour tout echec de chargement profil, notamment panne transitoire ; conserver la session sur 503/reseau et proposer un retry, traiter le 404 comme profil a configurer.
-5. Eviter les logs de tokens et de payloads prives, puis valider sur un runtime mobile reel le stockage apres rotation, la relance, la reconnexion et les erreurs transitoires.
-
-## Verification et preuves
-
-Le parcours backend cible est login -> profil avec Bearer stocke -> refresh ->
-ancien Bearer 401 -> profil/me avec le nouveau -> logout -> nouveau Bearer 401.
-Il demontre le parcours backend uniquement, pas une session mobile publiee.
-Les controles de contrat ci-dessous restent distincts d'une validation du client.
-
-- Compiler les schemas Draft 2020-12 avec l'alias externe me ; accepter les profils complets avec `profileImage` chaine/null, rejeter sa suppression, les traits et les champs supplementaires. Me/login doivent toujours refuser `profileImage`.
-- Verifier les enveloppes fermees refresh, les messages exacts, les headers cache sur tous les statuts et `WWW-Authenticate` sur 401 ; rejeter alias racine, refresh token et champs data supplementaires.
-- Tester profil absent 404 sans data ni activite, panne 503 sans activite et selection d'un autre proprietaire impossible via corps ou parametres ; verifier l'absence de requetes utilisateur/settings pour la projection.
-- Comparer `profileImage` APP_URL/path aux URL photos du disque public, y compris une base publique personnalisee ; aucune verification de fichier ou requete reseau.
-- Tester Bearer absent/malforme/invalide/expire/revoque meme avec un corps refreshToken ; verifier qu'un corps quelconque n'affecte pas un Bearer valide.
-- Verifier isolation owner/modele/autre appareil, conservation exacte abilities/expiration absolue, revalidation sous verrous utilisateur puis token, rotation concurrente et rollback d'emission laissant l'ancien credential valide.
-- Executer les validations locales appropriees SQLite/MySQL et HTTP avec donnees synthetiques, puis separer leurs preuves des tests Laravel et mobile restant a realiser.
-
-Resultats locaux verifies :
-
-- 341 tests standards et 72 tests MariaDB passes ; lint, typage et build reussis.
-- 21 nouveaux tests SQLite et 25 nouveaux cas MariaDB pour profil/rotation.
-- Les profils de deux proprietaires distincts restent isoles, y compris avec
-  des IDs arbitraires dans la query string ; profileImage est specifique au bon endpoint.
-- La rotation preserve capacites et date limite ; emission echouee => ancien
-  jeton conserve, rotations concurrentes => un seul gagnant. Une date raccourcie
-  pendant l'attente du verrou est relue par SELECT FOR UPDATE, pas depuis un
-  ancien snapshot de transaction.
-- Le smoke HTTP redemarre reellement le serveur Next.js et retrouve le profil
-  avec le Bearer conserve, sans cookie/session en memoire. Rotation/profil/logout
-  et leurs refus sont verifies sur une base MySQL temporaire puis nettoyee.
-
-Le redemarrage verifie est celui du serveur de test. Il ne prouve pas la relance
-d'une application Expo/iOS/Android ni son comportement pendant une panne reseau.
-Aucun code du mobile n'est modifie dans ce lot. Les correctifs listes plus haut
-doivent etre valides avant d'annoncer une compatibilite mobile complete.
+Ces controles restent a verifier par le parent ; aucun nouveau resultat de test
+n'est annonce ici. Un parcours API au protocole natif ou un redemarrage serveur
+ne prouve pas une relance Expo/iOS/Android ni toute l'UI. La reconstruction
+d'identite compte/profil et le nettoyage lors d'une panne offline/503 sont des
+limites applicatives distinctes, pas des raisons d'exiger une modification du
+mobile pour le contrat wire desormais adapte. Le backend ne peut pas corriger
+le stockage AsyncStorage ou les logs locaux du telephone. Aucun fichier mobile
+n'est modifie et aucune compatibilite UI complete n'est revendiquee.

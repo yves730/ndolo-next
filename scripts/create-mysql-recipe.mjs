@@ -87,7 +87,7 @@ async function main() {
     source.close();
   }
   const checksum = createHash("sha256").update(JSON.stringify(data)).digest("hex");
-  const migrationChecksums = new Map(["001-reference-pilot", "002-auth-me", "003-login-attempts"].map((name) => [name,
+  const migrationChecksums = new Map(["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions"].map((name) => [name,
     createHash("sha256").update(readFileSync(new URL(`../migrations/mysql/${name}.json`, import.meta.url))).digest("hex"),
   ]));
   const connection = await createConnection(config);
@@ -107,7 +107,7 @@ async function main() {
       "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
       [config.database],
     );
-    const authTables = ["users", "personal_access_tokens", "profile_locations", "profile_photos", "interest_profile", "settings", "auth_login_attempts"];
+    const authTables = ["users", "personal_access_tokens", "profile_locations", "profile_photos", "interest_profile", "settings", "auth_login_attempts", "auth_refresh_sessions", "auth_session_access_tokens"];
     const expectedTables = [...Object.keys(columns), ...authTables, "ndolo_migrations", "ndolo_recipe_seeds"];
     if (tables.length !== expectedTables.length || tables.some((table) =>
       !expectedTables.includes(table.name) || table.type !== "BASE TABLE" || table.engine !== "InnoDB")) {

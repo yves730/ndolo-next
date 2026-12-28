@@ -3,8 +3,9 @@ import { withWriteDatabase, type WriteDatabase } from "../database";
 import { getSanctumTokenLookup, type SanctumIdentity } from "./sanctum";
 import { verifySanctumForWrite } from "./sanctum-database";
 import { sqlAuthTime } from "./time";
+import { UnauthenticatedError } from "./errors";
 
-export class UnauthenticatedError extends Error {}
+export { UnauthenticatedError } from "./errors";
 
 export async function withAuthenticatedAccount<T>(
   credential: string,

@@ -6,6 +6,10 @@ Le [plan](migration-plan.md) reste la reference du perimetre global.
 
 ## Reference publiee
 
+- Priorite de contrat corrigee : le backend Next.js doit servir les appels du
+  mobile existant, sans imposer sa modification. Les decisions plus anciennes
+  de refresh Bearer seul decrivent le lot historique, pas la cible courante.
+
 - Commit 645a0b7 : login/logout publies apres 320 tests standards et 47 tests
   MariaDB ; parcours HTTP login -> me -> logout -> 401 valide sur fixtures.
 
@@ -198,3 +202,65 @@ l'intercepteur 401 sans credential de recuperation fictif ; ne pas effacer la
 session sur un echec reseau/503. L'identite utilisateur doit provenir de login/me,
 pas de l'ID de profil. Voir session-restoration.md pour les correctifs clients.
 Register/OTP restent prevus apres cette validation de session.
+
+## Lot en cours : adaptation backend au mobile inchange
+
+### Jalon 1 - Contrat mobile prioritaire
+
+- [x] Login mobile lit data.token et data.refreshToken ; refresh automatique
+  envoie {refreshToken} sans Bearer et lit token/refreshToken a la racine.
+- [x] Decision : credential de recuperation distinct emis apres vraie connexion,
+  stocke uniquement en hash, duree absolue bornee et revocation de session.
+- [x] Concurrence client prise en compte sans single-flight : refreshToken stable
+  pendant sa session, nouveaux acces recents valides simultanement, tous revoques
+  lors de la fermeture de cette session. Aucun token d'acces n'est accepte a sa place.
+- [x] Schema additif 004 des sessions et cycle de vie implementes.
+- [x] Contrats et tests correspondant aux appels mobiles verifies sans edits mobile.
+- [x] Validation MySQL/HTTP et suivi finalises avant publication backend.
+
+Les permissions et l'echeance absolue de la session ne sont pas elargies par un
+renouvellement. Les sessions liees au mot de passe precedent sont refusees apres
+son changement. Le refresh Bearer historique peut rester disponible en branche
+separee, sans servir de contournement a un refreshToken invalide.
+
+### Jalon 2 - Preuve sur le client existant
+
+- Login renvoie data.refreshToken. Le renouvellement JSON sans Bearer renvoie
+  les deux credentials a la racine, conformement aux lectures du code mobile.
+- Le test optionnel charge les fichiers mobiles existants et passe : login,
+  quatre 401 concurrents recuperes, refresh explicite, stockage, redemarrage
+  serveur et logout. Aucun fichier mobile n'est modifie ; stockage natif simule,
+  transport HTTP et base MariaDB reels. Cela ne vaut pas execution de l'UI Expo.
+- Le refreshToken reste stable pour tolerer les reponses paralleles ; les acces
+  recents restent valides et le logout de session les revoque tous.
+- Relecture independante : les corps non vides de mauvais type sont maintenant
+  refuses (415), jamais interpretes comme un fallback Bearer implicite.
+
+### Jalon 3 - Validation et publication du correctif
+
+- npm run check : lint, typage, 360 tests et build reussis. Les initialisations
+  SQLite ont ete regroupees en transaction pour supprimer les timeouts de fixtures,
+  sans retirer d'assertions. Le passage complet est revenu a environ 16 secondes.
+- npm run test:mysql : 80 tests passent sur MariaDB local.
+- npm run test:auth:http : parcours HTTP complet et plusieurs renouvellements
+  concurrents valides ; session fermee => acces et refresh refuses.
+- npm run test:mobile-contract : le code client existant passe contre le vrai
+  serveur, stockage natif seul simule. Le depot mobile est reste propre/inchange.
+- npm audit apres mise a jour de la dependance Axios de test : aucune vulnerabilite
+  signalee. Cette dependance reste dans le backend de test, pas dans le mobile.
+- Publication demandee : secrets, bases et configuration opencode exclus ; voir
+  l'historique Git pour l'identifiant du commit.
+
+## Prochain lot ouvert : inscription au format mobile
+
+L'audit du parcours normal montre une inscription email qui passe directement
+aux questions de profil. Le payload final n'envoie ni telephone, ni OTP, ni preuve
+de verification. Le backend peut donc creer un compte email/mot de passe et son
+profil sans attribuer phone_verified_at ou email_verified_at. Il ne doit pas
+associer le dernier telephone verifie a un compte par IP ou simple rapprochement.
+
+Le contrat a traiter comprend photos en base64 brut, IDs de referentiels,
+preferences et relationship_goals parfois absent a cause de l'ordre des mises
+a jour du contexte. Les controles serveur de mot de passe/confirmation, age et
+references restent obligatoires ; photos/localisation non envoyees ne doivent
+pas etre fabriquees. La route register n'est pas encore exposee dans ce lot.

@@ -10,6 +10,8 @@ import { mysqlConfig } from "../../scripts/mysql-config.mjs";
 import migration from "../../migrations/mysql/001-reference-pilot.json";
 import authMeMigration from "../../migrations/mysql/002-auth-me.json";
 import loginMigration from "../../migrations/mysql/003-login-attempts.json";
+import mobileMigration from "../../migrations/mysql/004-mobile-refresh-sessions.json";
+import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
 import lookups from "../../contracts/lookup-responses.schema.json";
 import professionsSchema from "../../contracts/professions-response.schema.json";
@@ -35,6 +37,7 @@ import { POST as logout } from "@/app/api/v1/auth/logout/route";
 import { sessionEmail, sessionPassword, sessionHash } from "../support/session-fixture";
 import passwordFixtures from "../fixtures/php-passwords.json";
 import openapi from "../../contracts/openapi.json";
+import { apiValidator } from "../support/api-validator.mjs";
 import profileSchema from "../../contracts/profile-response.schema.json";
 import { getOwnProfile, ProfileNotConfiguredError } from "@/server/profile";
 import { refreshCurrentToken } from "@/server/auth/refresh";
@@ -43,8 +46,7 @@ import { POST as refresh } from "@/app/api/v1/auth/refresh/route";
 
 const ajv = new Ajv2020({ strict: true, allErrors: true }).addSchema(lookups);
 const validateMe = addFormats(new Ajv2020({ strict: true, allErrors: true })).compile(authMeSchema);
-const validateLogin = addFormats(new Ajv2020({ strict: true, allErrors: true })).addSchema(authMeSchema, "auth-me-response.schema.json")
-  .compile(openapi.paths["/api/v1/auth/login"].post.responses["200"].content["application/json"].schema);
+const validateLogin = apiValidator(openapi.paths["/api/v1/auth/login"].post.responses["200"].content["application/json"].schema);
 const routes = [
   { path: "professions", get: professions, validate: ajv.compile(professionsSchema) },
   { path: "interests", get: interests, validate: ajv.getSchema(`${lookups.$id}#/$defs/interestsResponse`)! },
@@ -86,7 +88,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -105,7 +107,7 @@ beforeEach(async () => {
   vi.stubEnv("APP_URL", "http://localhost:3000");
   vi.stubEnv("PUBLIC_STORAGE_URL", undefined);
   vi.stubEnv("SANCTUM_TOKEN_PREFIX", undefined);
-  for (const table of ["auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
+  for (const table of ["auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
     await admin!.query(`DELETE FROM \`${table}\``);
   }
   // A previous test intentionally reaches unsigned BIGINT max; reset only our empty test tables.
@@ -308,7 +310,7 @@ describe("Complete auth/me on MariaDB/MySQL", () => {
         phone_verification_code TEXT,push_token TEXT);
         CREATE TABLE personal_access_tokens (id INTEGER PRIMARY KEY,tokenable_type TEXT,tokenable_id INTEGER,
         name TEXT,token TEXT,abilities TEXT,last_used_at TEXT,expires_at TEXT,created_at TEXT,updated_at TEXT)`);
-      for (const statement of [...authMeFixture.sqliteSchema, ...authMeFixture.data]) sqlite.exec(statement);
+      for (const statement of [...mobileFixture.schema, ...authMeFixture.sqliteSchema, ...authMeFixture.data]) sqlite.exec(statement);
       sqlite.prepare(`INSERT INTO personal_access_tokens
         (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
         VALUES (101,?,501,'auth_token',?,'["*"]','2026-01-01 00:00:00')`)
@@ -423,6 +425,7 @@ describe("Login and logout on MariaDB/MySQL", () => {
     const body = await response.json();
     expect(response.status).toBe(200);
     expect(validateLogin(body), JSON.stringify(validateLogin.errors)).toBe(true);
+    expect(body.data.refreshToken).toEqual(expect.any(String));
     const token = body.data.token;
     const [id, plaintext] = token.split("|");
     const rows = await storedTokens();
@@ -578,7 +581,9 @@ describe("Own profile and current-token refresh on MariaDB/MySQL", () => {
     expect(validateProfile({ success: true, data: profile })).toBe(true);
     expect(validateProfile({ success: true, data: { ...profile, personalityTraits: [] } })).toBe(false);
     expect(validateMe({ success: true, data: { ...authMeExpected, profile } })).toBe(false);
-    expect(validateLogin({ success: true, data: { ...authMeExpected, profile, token: "synthetic", token_type: "Bearer" } })).toBe(false);
+    expect(validateLogin({ success: true, data: { ...authMeExpected, profile, token: "synthetic", token_type: "Bearer",
+      refreshToken: `r1.00000000-0000-4000-8000-000000000000.${"a".repeat(64)}`,
+    } })).toBe(false);
   });
 
   it("returns null profileImage, not another photo, when no main photo exists", async () => {

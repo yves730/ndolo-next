@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import fixture from "./fixtures/sanctum-schema.json";
+import { authSchema } from "./support/sanctum-schema";
 
 vi.mock("server-only", () => ({}));
 
@@ -46,8 +46,10 @@ beforeEach(() => {
   vi.stubEnv("DB_URL", undefined);
   const database = new Database(path);
   try {
-    database.exec(fixture.schema.join(";\n"));
+    database.exec("BEGIN");
+    database.exec(authSchema.schema.join(";\n"));
     database.prepare("INSERT INTO users (id,name,email,password,phone_verification_code,push_token) VALUES (501, 'Synthetic A', 'a@example.invalid', 'not-a-real-password-hash', 'not-a-real-otp', 'not-a-real-push-token'), (702, 'Synthetic B', 'b@example.invalid', 'not-a-real-password-hash', NULL, NULL)").run();
+    database.exec("COMMIT");
   } finally {
     database.close();
   }
