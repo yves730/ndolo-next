@@ -328,6 +328,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Verification du lot referentiels sur MariaDB local consignee.
 - [ ] Resultat distant du job CI MySQL 8.4 confirme.
 - [x] GET auth/me et activite Sanctum valides localement sur fixtures (voir evolution.md).
+- [x] Login/logout et parcours de session verifies sur SQLite/MariaDB et HTTP synthetique.
+- [ ] Contrat refresh et restauration mobile reconcilies.
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.
 - [ ] Premier referentiel migre et compare.

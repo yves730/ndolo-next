@@ -134,5 +134,6 @@ et effets d'activite ne sont pas encore valides.
 
 Pour le nouveau lot, executer `npm run check` (sans serveur externe) et
 `npm run test:mysql` (serveur local reel, bases uniques `ndolo_next_test_*`
-nettoyees uniquement par leurs tests). Comparaison SQLite/MySQL, recette live
-MariaDB et CI MySQL 8.4 restent a consigner ; aucun resultat nouveau n'est affirme.
+nettoyees uniquement par leurs tests). La comparaison des quatre reponses sur
+SQLite/MariaDB est maintenant validee sur fixtures. Les resultats du lot courant
+sont dans evolution.md ; CI distante et parite Laravel/mobile restent a confirmer.

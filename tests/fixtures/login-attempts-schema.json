@@ -1,0 +1,7 @@
+{
+  "description": "Minimal synthetic SQLite login-attempt counter schema. Buckets contain SHA-256 pseudonymous keys, never raw email, IP, password or token.",
+  "schema": [
+    "CREATE TABLE auth_login_attempts (bucket TEXT NOT NULL PRIMARY KEY, attempts INTEGER NOT NULL, window_started_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+    "CREATE INDEX auth_login_attempts_window_started_at_index ON auth_login_attempts (window_started_at)"
+  ]
+}

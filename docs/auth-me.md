@@ -213,4 +213,5 @@ n'est ajoute au seed public : les fixtures d'authentification restent dans les
 bases de test temporaires. Voir [le journal](evolution.md) pour les jalons.
 
 Les comparaisons Laravel en fonctionnement, session cookie et mobile publie
-restent non verifiees. Cette route ne rend pas encore la connexion disponible.
+restent non verifiees. Le lot [login/logout](auth-sessions.md) ajoute maintenant
+la connexion et la revocation ; ce seul endpoint me n'emet pas de credentials.

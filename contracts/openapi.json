@@ -3,7 +3,7 @@
   "info": {
     "title": "Ndolo migration pilot API",
     "version": "0.1.0",
-    "description": "Public references and the protected auth/me pilot on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity. Generic 503 errors are deliberate safe responses, not legacy exception parity."
+    "description": "Public references and Bearer auth/me, login and logout contracts on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity or completed session validation. Generic 503 errors are deliberate safe responses, not legacy exception parity."
   },
   "servers": [
     {
@@ -13,11 +13,18 @@
   ],
   "components": {
     "securitySchemes": {
-      "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Existing Sanctum personal access token; no cookie session support in this pilot." }
+      "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Sanctum personal access token, including tokens issued by login; no cookie session support in this pilot." }
+    },
+    "headers": {
+      "PrivateNoStore": {
+        "description": "Private authentication response; must not be stored by clients or shared caches.",
+        "schema": { "type": "string", "const": "private, no-store" }
+      }
     },
     "responses": {
       "ReferenceUnavailable": {
-        "description": "Reference database unavailable or incompatible. Deliberate pilot response, not legacy error parity. No internal details exposed.",
+        "description": "Storage unavailable, incompatible data or authentication service unavailable. Deliberate pilot response, not legacy error parity. No internal details exposed.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
         "content": {
           "application/json": {
             "schema": {
@@ -35,6 +42,133 @@
     }
   },
   "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "loginAccount",
+        "summary": "Verify credentials and replace the account's personal access tokens",
+        "description": "JSON only, at most 16384 bytes. After successful input validation, every request attempt (including successful logins) consumes shared database fixed-window counters before password hashing: 5 per account and 60 globally per 60 seconds. Account keys are SHA-256 pseudonyms of lowercased email, never plaintext; client X-Forwarded-For is not trusted. At most 4 native password verification calls run concurrently per process. Established bcrypt/Argon libraries only; PHP $2y$ supported, bcrypt cost 4..16, Argon memory <=262144 KiB, time <=10 and threads <=8. Unsupported or malformed stored hashes give safe 503, not 401. No rehash or plaintext fallback. Verify outside the write transaction, recheck unchanged password hash under lock, project the full auth/me DTO, then revoke all personal tokens for the same owner ID and model namespace and insert the new token atomically. Other owners/models are untouched. New secrets use 32 cryptographically random bytes encoded as hex, including SANCTUM_TOKEN_PREFIX in the hashed secret. Store only its SHA-256 hash, abilities ['*'], expires_at NULL. The opaque wire secret has no fixed length or CRC requirement. remember and rememberMe do not change persistence or expiry. No implicit role/ban filter, cookie session or refresh token. All responses use Cache-Control: private, no-store. See docs/auth-sessions.md for the validation goal; no completed runtime parity asserted.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "description": "JSON object; required email/password. remember accepts Laravel boolean values; rememberMe is an optional boolean alias. Neither changes token lifetime.",
+          "content": { "application/json": { "schema": {
+            "type": "object",
+            "required": ["email", "password"],
+            "properties": {
+              "email": { "type": "string", "format": "email" },
+              "password": { "type": "string", "minLength": 8, "maxLength": 1024 },
+              "remember": { "enum": [true, false, 0, 1, "0", "1"] },
+              "rememberMe": { "type": "boolean" }
+            }
+          } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Full current account projection and new Bearer credential, only after the rotation transaction commits.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["success", "message", "data"],
+              "properties": {
+                "success": { "const": true },
+                "message": { "const": "Connexion r\u00e9ussie" },
+                "data": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["user", "profile", "subscription_enabled", "subscription_alternative_message", "available_payment_methods", "token", "token_type"],
+                  "properties": {
+                    "user": { "$ref": "./auth-me-response.schema.json#/$defs/user" },
+                    "profile": { "anyOf": [{ "type": "null" }, { "$ref": "./auth-me-response.schema.json#/$defs/profile" }] },
+                    "subscription_enabled": { "type": "boolean" },
+                    "subscription_alternative_message": { "type": ["string", "null"] },
+                    "available_payment_methods": {
+                      "type": "array", "uniqueItems": true,
+                      "items": { "enum": ["stripe", "paypal", "flutterwave", "cinetpay", "maviance"] }
+                    },
+                    "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Treat the entire credential as confidential." },
+                    "token_type": { "const": "Bearer" }
+                  }
+                }
+              }
+            } } }
+          },
+          "400": {
+            "description": "Malformed JSON. No credential verification or token mutation.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } }
+          },
+          "401": {
+            "description": "Unknown email and incorrect password deliberately have the same response, replacing Laravel's email-existence validation leak.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": false }, "message": { "const": "Identifiants incorrects" } }
+            } } }
+          },
+          "413": {
+            "description": "Request body exceeds 16 KiB (16384 bytes); enforce the bound while reading, not only from Content-Length.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } }
+          },
+          "415": {
+            "description": "Unsupported media type; login accepts application/json.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } }
+          },
+          "422": {
+            "description": "Invalid request fields; no email-existence validation. Error messages are arrays of strings keyed by field.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["message", "errors"],
+              "properties": {
+                "message": { "const": "Les donn\u00e9es fournies sont invalides." },
+                "errors": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+              }
+            } } }
+          },
+          "429": {
+            "description": "Shared account or global fixed-window limit reached before password hashing.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+              "Retry-After": { "description": "Integer seconds until retry is permitted.", "schema": { "type": "integer", "minimum": 1 } }
+            },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": false }, "message": { "const": "Trop de tentatives. Reessayez plus tard." } }
+            } } }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "logoutCurrentToken",
+        "summary": "Revoke only the current Bearer token",
+        "description": "No request body. Verify the Bearer credential and scope deletion to its immutable token ID, owner ID and model namespace. Never delete another owner/model token or all tokens. No cookie session or logout-all behavior. All responses use Cache-Control: private, no-store.",
+        "security": [{ "sanctumBearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Current token deleted; replay must be unauthenticated.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": true }, "message": { "const": "D\u00e9connexion r\u00e9ussie" } }
+            } } }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked Bearer credential; no deletion.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+              "WWW-Authenticate": { "schema": { "type": "string", "const": "Bearer" } }
+            },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["message"],
+              "properties": { "message": { "const": "Unauthenticated." } }
+            } } }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/auth/me": {
       "get": {
         "operationId": "getAuthenticatedAccount",

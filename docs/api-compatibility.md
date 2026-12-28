@@ -130,6 +130,13 @@ References : backend `Modules/Subscription/routes/api.php`,
 
 ## Prochaines preuves a produire
 
+Etat Next.js courant : login/me/logout sont implementes sur SQLite/MySQL et
+verifies sur donnees synthetiques. Le succes login conserve user/profile/settings
+et ajoute token/token_type. Ecart delibere : email inconnu et mot de passe faux
+retournent le meme 401 ; un 429 partage protege la verification couteuse. Aucun
+refreshToken n'est invente pour masquer l'incompatibilite mobile deja relevee.
+Voir auth-sessions.md et evolution.md pour les preuves et limites de ce lot.
+
 1. Fait : contrat professions, handler SQLite et tests locaux de succes/pannes.
 2. A faire : confirmer le schema DDL et la collation historiques sans donnees privees.
 3. A faire : execution Laravel isolee pour statuts, headers, erreurs et ordre SQL.

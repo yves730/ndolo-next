@@ -169,7 +169,7 @@ function photoUrl(value: unknown, base: string): string {
   return storageError();
 }
 
-export async function projectAuthMe(database: ReadDatabase, identity: SanctumIdentity, now: Date) {
+export async function projectAuthMe(database: ReadDatabase, identity: Pick<SanctumIdentity, "userId">, now: Date) {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid auth/me clock");
   const bindId = (value: unknown) => {
     const safe = id(value);

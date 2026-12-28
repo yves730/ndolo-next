@@ -1,0 +1,3 @@
+[
+  "CREATE TABLE auth_login_attempts (bucket CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, attempts INT UNSIGNED NOT NULL, window_started_at DATETIME(6) NOT NULL, updated_at DATETIME(6) NOT NULL, PRIMARY KEY (bucket), KEY auth_login_attempts_window_started_at_index (window_started_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='SHA-256 pseudonymous bucket keys only; never raw email, IP, password or token'"
+]

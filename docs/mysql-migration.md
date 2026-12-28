@@ -55,9 +55,12 @@ existantes peuvent primer : verifier la cible sans afficher les secrets.
 ## Migration versionnee
 
 `npm run db:mysql:migrate` execute `scripts/migrate-mysql.mjs` avec le DDL
-versionne dans `migrations/mysql/001-reference-pilot.json` puis `002-auth-me.json`.
+versionne dans `migrations/mysql/001-reference-pilot.json`, `002-auth-me.json`
+puis `003-login-attempts.json`.
 La premiere migration deja appliquee n'est pas modifiee ; 002 ajoute le schema
 de lecture profil/settings avec colonnes nullables pour les anciennes fixtures.
+003 ajoute uniquement les compteurs d'admission login partages et leur index
+de nettoyage. Aucun mot de passe, email brut ou jeton n'y est stocke.
 
 - Seuls les hosts loopback `127.0.0.1`, `::1`, `localhost` et la base exacte
   `ndolo_next_recipe` sont acceptes par le script.
@@ -128,7 +131,8 @@ chaines et acceptent la plage unsigned MySQL, sans imposer sa limite a SQLite.
 `auth/sanctum-sqlite.ts` reste une reference de parite SQLite. Le service
 [auth/me](auth-me.md) ajoute une projection privee et les updates d'activite
 dans une transaction READ WRITE distincte, avec verrou sur le jeton. Les autres
-lectures restent READ ONLY. Login/logout/refresh ne sont pas encore exposes.
+lectures restent READ ONLY. Login/logout sont exposes et utilisent leurs
+transactions atomiques propres ; refresh n'est pas encore implemente.
 
 ## Verification
 
@@ -155,8 +159,8 @@ le 503 generique/no-store en cas d'indisponibilite.
 
 Resultats locaux constates :
 
-- npm run check : lint, typage, 228 tests sans serveur externe et build reussis.
-- npm run test:mysql : 35 tests sur MariaDB reel reussis, avec base temporaire
+- npm run check : lint, typage, 320 tests sans serveur externe et build reussis.
+- npm run test:mysql : 47 tests sur MariaDB reel reussis, avec base temporaire
   distincte creee et supprimee par la suite de tests.
 - Les quatre reponses completes comparees a SQLite sur les memes fixtures sont
   identiques (ordre des pratiques compare sans contrainte, comme le contrat).
@@ -172,6 +176,10 @@ Resultats locaux constates :
 - Migration 002 appliquee puis relancee : 001 et 002 conservees sans rejeu.
 - Smoke HTTP auth/me sur serveur de production local : 200 authentifie complet,
   401 anonyme/revoque, 503 technique sans trace d'activite. Base de test supprimee.
+- Le smoke inclut maintenant login bcrypt PHP -> me -> logout -> 401, ainsi que
+  la limite de tentatives 429/Retry-After ; aucun credential reel n'est employe.
+- Relance 003 : checksum verifie, pas de rejeu. Rotation concurrente, ordre des
+  verrous compte/jeton et admission concurrente ont ete testes sur MariaDB.
 
 Ce sont des preuves sur donnees synthetiques locales, pas un test du mobile
 publie ni de Laravel en execution. MySQL 8.4 n'a pas ete lance sur cette machine ;

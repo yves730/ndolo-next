@@ -34,7 +34,11 @@ avec bornes propres a chaque moteur, sans lecture des mots de passe.
 `auth/me.ts` utilise l'adaptateur dans une transaction d'ecriture avec verrou
 du jeton. Il appelle `auth/me-profile.ts` puis met a jour les deux champs
 d'activite ; toutes les ecritures sont annulees si la projection echoue.
-GET /api/v1/auth/me est la premiere route protegee. Aucun login/logout n'est encore expose.
+GET /api/v1/auth/me est la premiere route protegee. `auth/sessions.ts` ajoute le
+login et le logout : verification native des hashes, projection reutilisee,
+rotation atomique et revocation du jeton courant. `auth/login-rate-limit.ts`
+reserve les quotas partages avant le travail couteux. Les ecritures de sessions
+gardent le meme ordre compte puis jeton ; aucun mot de passe n'est journalise.
 
 La recette par defaut cible MySQL local `ndolo_next_recipe`. Les migrations et
 seeds restent des scripts explicites hors runtime, limites au loopback ; le DDL

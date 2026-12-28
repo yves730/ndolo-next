@@ -4,10 +4,11 @@
 
 Le verificateur et l'adaptateur commun SQLite/MySQL sont maintenant utilises
 par [GET /api/v1/auth/me](auth-me.md), premiere route protegee par Bearer.
-Le lot ne fournit pas encore de connexion, creation/revocation HTTP de jeton,
-refresh ni session cookie. Aucune donnee historique ou de production n'est lue.
+Le lot [login/logout](auth-sessions.md) fournit maintenant connexion, emission et
+revocation du jeton courant. Refresh et sessions cookies restent hors perimetre.
+Aucune donnee historique ou de production n'est lue.
 
-Les verifications locales comportent 228 tests standards et 35 tests MariaDB,
+Les verifications locales comportent 320 tests standards et 47 tests MariaDB,
 ainsi qu'un smoke HTTP 200/401/503 sur un serveur de production local avec base
 temporaire. Aucun jeton reel n'est utilise. La parite Laravel/mobile et le
 resultat distant de CI MySQL 8.4 ne sont pas encore confirmes.
@@ -70,9 +71,9 @@ Le resultat est toujours une identite interne, jamais une ligne utilisateur.
   sans conversion JavaScript Number. Les valeurs au-dela de l'INTEGER SQLite signe
   sont refusees, pas arrondies vers une autre ligne.
 - Verification de l'existence du compte par SELECT 1 ; aucune lecture de mot de
-  passe, OTP, push token ou profil n'est necessaire.
+passe, OTP, push token ou profil n'est necessaire pour verifier un Bearer existant.
 - Aucune mise en cache persistante de jeton ; une revocation externe est observee
-  au prochain appel. Aucun endpoint de revocation n'est encore implemente.
+  au prochain appel. Le service logout est maintenant un appelant distinct en ecriture.
 - Aucun changement de last_used_at, updated_at ou last_seen_at. Ces effets du
   Guard Laravel restent un jalon distinct avant la compatibilite HTTP complete.
 - Une base absente n'est pas creee. Une table manquante, un type de colonne
@@ -106,8 +107,8 @@ des utilisateurs. Les donnees historiques et l'execution Laravel restent non ver
 4. Traiter les sessions web, providers/morph maps et les erreurs HTTP explicitement.
 5. Fait pour me : last_used_at et users.last_seen_at transactionnels. Le
    verificateur seul reste sans ecriture ; evenement TokenAuthenticated non emule.
-6. Tester revocation et logout avec identite du jeton courant, puis reconnexion,
-   refresh et anciens binaires. Ne pas confondre ID de compte, profil et jeton.
+6. Fait sur fixtures : login, me, logout et refus du jeton revoque. Refresh et
+   anciens binaires restent a valider. Ne pas confondre ID de compte, profil et jeton.
 7. Comparer avec l'execution de Laravel verrouille avant de basculer un client.
 
 Aucun nouveau filtre banni/actif/verifie n'est ajoute silencieusement dans le
@@ -122,7 +123,8 @@ autre valeur DB_CONNECTION. `auth/sanctum-database.ts` utilise maintenant
 en lecture seule, projections explicites et verification de l'existence du owner.
 Il ne lit ni mot de passe ni profil et ne met a jour aucun champ d'activite.
 Le service me reutilise cette verification sur sa transaction d'ecriture,
-verrouille le jeton et projette les donnees avant les deux updates d'activite.
+verrouille le compte puis le jeton et projette les donnees avant les deux updates
+d'activite. Cet ordre est commun au login et au logout pour eviter les inversions.
 
 Les IDs sont lus et conserves comme chaines : maximum signe SQLite
 `9223372036854775807`, maximum unsigned MySQL `18446744073709551615`.

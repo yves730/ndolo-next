@@ -1,0 +1,54 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { withWriteDatabase } from "../database";
+import { sqlAuthTime } from "./time";
+
+export class LoginRateLimitError extends Error {
+  constructor(public retryAfter: number) { super("Login attempt limit exceeded"); }
+}
+
+export async function reserveLoginAttempt(email: string, now: Date): Promise<void> {
+  const time = sqlAuthTime(now);
+  const nowMs = now.getTime();
+  const windowMs = 60_000;
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  const globalKey = hash("login:global:v1");
+  const accountKey = hash(`login:account:v1:${email.toLowerCase()}`);
+  const retryAfter = await withWriteDatabase(async (database) => {
+    const plans: { key: string; attempts: number; start: string }[] = [];
+    const save = async () => {
+      for (const plan of plans) {
+        await database.run("UPDATE auth_login_attempts SET attempts=?,window_started_at=?,updated_at=? WHERE bucket=?", [plan.attempts, plan.start, time, plan.key]);
+      }
+    };
+    // A common lock order serializes reservation only, never password verification.
+    for (const [key, limit] of [[globalKey, 60], [accountKey, 5]] as const) {
+      const insert = "INSERT INTO auth_login_attempts (bucket,attempts,window_started_at,updated_at) VALUES (?,0,?,?)";
+      await database.run(database.dialect === "mysql"
+        ? `${insert} ON DUPLICATE KEY UPDATE bucket=bucket`
+        : `${insert} ON CONFLICT(bucket) DO NOTHING`, [key, time, time]);
+      const [row] = await database.all(`SELECT attempts,window_started_at FROM auth_login_attempts WHERE bucket = ?${database.dialect === "mysql" ? " FOR UPDATE" : ""}`, [key]);
+      const attempts = typeof row?.attempts === "string" && /^[0-9]+$/.exec(row.attempts)?.[0] === row.attempts
+        ? Number(row.attempts) : row?.attempts;
+      const start = row?.window_started_at;
+      if (typeof attempts !== "number" || !Number.isSafeInteger(attempts) || attempts < 0 ||
+          typeof start !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(start)) {
+        throw new Error("Invalid login counter storage");
+      }
+      const startedMs = Date.parse(`${start.replace(" ", "T")}Z`);
+      if (!Number.isFinite(startedMs)) throw new Error("Invalid login counter clock");
+      const reset = nowMs - startedMs >= windowMs;
+      if (!reset && attempts >= limit) {
+        await save();
+        return Math.max(1, Math.ceil((startedMs + windowMs - nowMs) / 1000));
+      }
+      if (key === globalKey && reset) {
+        await database.run("DELETE FROM auth_login_attempts WHERE bucket <> ? AND window_started_at < ?", [globalKey, sqlAuthTime(new Date(nowMs - 86_400_000))]);
+      }
+      plans.push({ key, attempts: reset ? 1 : attempts + 1, start: reset ? time : start });
+    }
+    await save();
+    return 0;
+  });
+  if (retryAfter > 0) throw new LoginRateLimitError(retryAfter);
+}

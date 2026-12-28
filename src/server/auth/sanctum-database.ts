@@ -1,5 +1,5 @@
 import "server-only";
-import { withReadDatabase, type ReadDatabase } from "../database";
+import { withReadDatabase, type ReadDatabase, type WriteDatabase } from "../database";
 import {
   getSanctumTokenLookup,
   verifySanctumPersonalToken,
@@ -77,4 +77,20 @@ export async function verifySanctumOnDatabase(
       findByHash: () => candidate,
       hasUser: () => ownerExists,
     }, options);
+}
+
+export async function verifySanctumForWrite(
+  credential: string,
+  database: WriteDatabase,
+  options: SanctumVerificationOptions = {},
+) {
+  // SQLite's BEGIN IMMEDIATE already serializes writers. MySQL locks account first,
+  // then token, matching login rotation and avoiding opposite lock ordering in me.
+  if (database.dialect === "sqlite") return verifySanctumOnDatabase(credential, database, options, true);
+  const observed = await verifySanctumOnDatabase(credential, database, options);
+  if (observed === null) return null;
+  const owners = await database.all("SELECT 1 AS present FROM users WHERE id = ? LIMIT 1 FOR UPDATE", [observed.userId]);
+  if (owners.length === 0) return null;
+  const current = await verifySanctumOnDatabase(credential, database, options, true);
+  return current?.userId === observed.userId && current.tokenId === observed.tokenId ? current : null;
 }

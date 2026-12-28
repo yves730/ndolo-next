@@ -6,7 +6,7 @@ import { mysqlConfig } from "./mysql-config.mjs";
 
 const { loadEnvConfig } = nextEnv;
 const lockName = "ndolo_next_recipe:pilot-v1";
-const migrationNames = ["001-reference-pilot", "002-auth-me"];
+const migrationNames = ["001-reference-pilot", "002-auth-me", "003-login-attempts"];
 class RecipeError extends Error {}
 
 async function main() {
@@ -80,16 +80,22 @@ async function main() {
     for (const migration of migrations.slice(records.length)) {
       current = migration;
       completed = 0;
-      if (migration.name === "002-auth-me") {
-        const expected = ["ndolo_migrations", ...migrations[0].statements.map((sql) => /^CREATE TABLE ([a-z_]+) /.exec(sql)[1])];
+      if (migration.name === "002-auth-me" || migration.name === "003-login-attempts") {
+        const expected = ["ndolo_migrations", ...migrations.slice(0, migrations.indexOf(migration)).flatMap(({ statements }) =>
+          statements.flatMap((sql) => {
+            const match = /^CREATE TABLE ([a-z_]+) /.exec(sql);
+            return match ? [match[1]] : [];
+          }))];
         const [stageTables] = await connection.execute(
           "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
           [config.database],
         );
         if (stageTables.length !== expected.length || stageTables.some((table) =>
           !expected.includes(table.name) || table.type !== "BASE TABLE" || table.engine !== "InnoDB")) {
-          throw new RecipeError("Incompatible schema after 001; manual review required before 002. Nothing repaired or dropped.");
+          throw new RecipeError(`Incompatible schema before ${migration.name}; manual review required. Nothing repaired or dropped.`);
         }
+      }
+      if (migration.name === "002-auth-me") {
         const [stageColumns] = await connection.execute(
           "SELECT TABLE_NAME AS name, COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN ('users', 'profiles')",
           [config.database],
