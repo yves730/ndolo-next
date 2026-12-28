@@ -3,7 +3,7 @@
   "info": {
     "title": "Ndolo migration pilot API",
     "version": "0.1.0",
-    "description": "Public references and Bearer auth/me, login and logout contracts on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity or completed session validation. Generic 503 errors are deliberate safe responses, not legacy exception parity."
+    "description": "Public references and Bearer auth/me, own profile, login, refresh and logout contracts on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity or completed session validation. Generic 503 errors are deliberate safe responses, not legacy exception parity."
   },
   "servers": [
     {
@@ -22,6 +22,17 @@
       }
     },
     "responses": {
+      "Unauthenticated": {
+        "description": "Missing, malformed, invalid, expired or revoked Bearer credential. No activity or token mutation.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "WWW-Authenticate": { "schema": { "type": "string", "const": "Bearer" } }
+        },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["message"],
+          "properties": { "message": { "const": "Unauthenticated." } }
+        } } }
+      },
       "ReferenceUnavailable": {
         "description": "Storage unavailable, incompatible data or authentication service unavailable. Deliberate pilot response, not legacy error parity. No internal details exposed.",
         "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
@@ -42,6 +53,61 @@
     }
   },
   "paths": {
+    "/api/v1/profile": {
+      "get": {
+        "operationId": "getOwnProfile",
+        "summary": "Return only the authenticated owner's profile",
+        "description": "Bearer guarded. Query parameters and request body are ignored and cannot select another owner. Returns the auth/me base profile fields plus required nullable profileImage; personalityTraits is omitted. Loads denomination, profession, location, interests, photos and mainPhoto. No user DTO or settings queries are needed for projection (authentication and activity still access the owner). profileImage uses APP_URL/path, while photos use the public storage disk base (PUBLIC_STORAGE_URL or APP_URL/storage); preserve this intentional legacy inconsistency without file checks or network requests. Missing profile is 404, not data:null. Ambiguous/incompatible data or storage failure is safe ReferenceUnavailable 503. Successful projection and token/user activity commit together after identity revalidation; 401/404/503 leave no activity, deliberately unlike framework guards that track every authentication. All responses use Cache-Control: private, no-store. See docs/session-restoration.md; published-mobile runtime parity remains unverified.",
+        "security": [{ "sanctumBearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Own private profile, including profileImage as a string or null; no user/settings envelope.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "./profile-response.schema.json" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": {
+            "description": "Authenticated owner has no profile. No data field and no activity written.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": false }, "message": { "const": "Profil non configur\u00e9" } }
+            } } }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "refreshCurrentToken",
+        "summary": "Atomically replace only the current valid Bearer token",
+        "description": "Bearer guarded; no request body is required or parsed. A body refreshToken never authenticates; any body is ignored when Bearer is valid. Missing/malformed/invalid/expired/revoked Bearer gives 401, not recovery via a second credential family. Observe identity, then lock user before token and revalidate that the authenticated token is still current, valid and bound to the same owner/model before rotation. Delete only that token and issue its replacement in one transaction; other owners, models and device tokens remain untouched. Recommended security decision adopted here: preserve original abilities/capabilities and absolute expires_at, never escalate to '*' or reset expiry to NULL as legacy issuance can. Existing global expiry policy still applies. No schema migration, cookie session, refresh token or account/profile/settings payload. Commit before returning id|opaque-secret; issuance or storage failure gives safe ReferenceUnavailable 503 with rollback, leaving the old token valid subject to its unchanged expiry and independent concurrent revocation. No activity survives a failed transaction. All responses use Cache-Control: private, no-store. See docs/session-restoration.md for mobile mismatches and pending validation.",
+        "security": [{ "sanctumBearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Rotation committed. Old credential no longer authenticates; replacement retains capabilities and absolute expiry.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+              "properties": {
+                "success": { "const": true },
+                "message": { "const": "Token rafra\u00eechi avec succ\u00e8s" },
+                "data": {
+                  "type": "object", "additionalProperties": false, "required": ["token", "token_type"],
+                  "properties": {
+                    "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Confidential credential returned only after commit." },
+                    "token_type": { "const": "Bearer" }
+                  }
+                }
+              }
+            } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "operationId": "loginAccount",

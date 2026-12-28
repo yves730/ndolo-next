@@ -20,7 +20,8 @@ Le [lot Sanctum](docs/sanctum-compatibility.md) comporte un verificateur et un
 adaptateur SQLite/MySQL. [GET /api/v1/auth/me](docs/auth-me.md) est protege par
 Bearer et renvoie utilisateur, profil et reglages autorises. Aucun compte ni jeton
 n'est peuple dans la recette publique. [Login et logout](docs/auth-sessions.md)
-sont implementes ; refresh et restauration mobile restent des lots distincts.
+sont implementes. [Profil propre et rotation Bearer](docs/session-restoration.md)
+sont aussi disponibles ; les correctifs de l'intercepteur mobile restent distincts.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -33,6 +34,8 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
 - `GET /api/v1/auth/me` avec projection privee complete et activite transactionnelle.
 - `POST /api/v1/auth/login` avec hashes PHP compatibles et rotation transactionnelle.
 - `POST /api/v1/auth/logout` avec revocation du seul jeton courant.
+- `GET /api/v1/profile` direct avec mainPhoto/profileImage et sans requetes settings.
+- `POST /api/v1/auth/refresh` protege par Bearer valide, jamais par un corps seul.
 - Pilote local uniquement, aucune connexion a la production.
 - Aucun ORM, fournisseur d'authentification, stockage media ou worker impose.
 - Le projet Laravel et le projet mobile ne sont pas modifies par ce socle.
@@ -85,7 +88,7 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres login/logout : 320 tests sans serveur externe et 47 tests
+Verification locale apres profil/rotation : 341 tests sans serveur externe et 72 tests
 d'integration MariaDB, lint, typage et build reussis. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -96,13 +99,17 @@ npm run test:auth:http
 ```
 
 Ce smoke test lance le serveur sur un port local libre et une base temporaire
-`ndolo_next_http_*`. Il verifie login -> me -> logout -> 401, panne technique 503
-et limitation 429 avec Retry-After, puis supprime uniquement sa propre base.
+`ndolo_next_http_*`. Il verifie login -> profil, redemarrage du serveur et relance
+avec le meme Bearer, refresh -> ancien jeton 401 -> profil -> logout -> 401,
+panne technique 503 et limitation 429, puis supprime uniquement sa propre base.
 Aucun identifiant de connexion utilisateur n'est fourni pour la recette publique.
 
 Comme le login Laravel audite, une connexion reussie revoque tous les anciens
 jetons personnels de ce compte (donc les autres appareils). Logout ne revoque
-que le jeton utilise. Aucun refreshToken ou cookie n'est emis. Les compteurs
+que le jeton utilise. Refresh remplace uniquement le Bearer encore valide et
+conserve ses permissions et son expiration absolue. Aucun refreshToken ou cookie
+n'est emis ; le flux mobile actuel qui envoie seulement un refreshToken apres
+401 ne fonctionne pas avec ce contrat et doit etre corrige, pas contourne. Les compteurs
 partages limitent les tentatives avant verification couteuse, sans logs de secrets.
 
 ESLint 9 est temporairement verrouille : les plugins import/accessibilite/React

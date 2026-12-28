@@ -132,7 +132,8 @@ chaines et acceptent la plage unsigned MySQL, sans imposer sa limite a SQLite.
 [auth/me](auth-me.md) ajoute une projection privee et les updates d'activite
 dans une transaction READ WRITE distincte, avec verrou sur le jeton. Les autres
 lectures restent READ ONLY. Login/logout sont exposes et utilisent leurs
-transactions atomiques propres ; refresh n'est pas encore implemente.
+transactions atomiques propres. La rotation Bearer est implementee sans nouveau
+schema : un seul jeton remplace, permissions et expiration absolue conservees.
 
 ## Verification
 
@@ -159,8 +160,8 @@ le 503 generique/no-store en cas d'indisponibilite.
 
 Resultats locaux constates :
 
-- npm run check : lint, typage, 320 tests sans serveur externe et build reussis.
-- npm run test:mysql : 47 tests sur MariaDB reel reussis, avec base temporaire
+- npm run check : lint, typage, 341 tests sans serveur externe et build reussis.
+- npm run test:mysql : 72 tests sur MariaDB reel reussis, avec base temporaire
   distincte creee et supprimee par la suite de tests.
 - Les quatre reponses completes comparees a SQLite sur les memes fixtures sont
   identiques (ordre des pratiques compare sans contrainte, comme le contrat).
@@ -180,6 +181,8 @@ Resultats locaux constates :
   la limite de tentatives 429/Retry-After ; aucun credential reel n'est employe.
 - Relance 003 : checksum verifie, pas de rejeu. Rotation concurrente, ordre des
   verrous compte/jeton et admission concurrente ont ete testes sur MariaDB.
+- Profil et refresh : 25 nouveaux cas MariaDB, et controle HTTP de restauration
+  apres redemarrage du serveur ; le parsing/intercepteur mobile reste a corriger.
 
 Ce sont des preuves sur donnees synthetiques locales, pas un test du mobile
 publie ni de Laravel en execution. MySQL 8.4 n'a pas ete lance sur cette machine ;

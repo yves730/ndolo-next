@@ -40,6 +40,13 @@ rotation atomique et revocation du jeton courant. `auth/login-rate-limit.ts`
 reserve les quotas partages avant le travail couteux. Les ecritures de sessions
 gardent le meme ordre compte puis jeton ; aucun mot de passe n'est journalise.
 
+`auth/authenticated.ts` partage la transaction d'authentification et d'activite
+entre me et le profil propre. `auth/me-profile.ts` partage seulement la projection
+du profil, sans imposer les settings/user a GET /profile. L'inclusion mainPhoto
+est specifique a ce dernier endpoint. `auth/token-issuer.ts` est l'emetteur commun
+a login et refresh ; ce dernier fournit la politique du jeton remplace plutot
+que des valeurs par defaut plus permissives. Aucun secret n'est journalise.
+
 La recette par defaut cible MySQL local `ndolo_next_recipe`. Les migrations et
 seeds restent des scripts explicites hors runtime, limites au loopback ; le DDL
 n'est pas atomique et aucun DROP/reseed destructif n'est automatique. Les fixtures

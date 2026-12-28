@@ -145,6 +145,10 @@ function phpTruthy(value: Json): boolean {
 function storageBase(): string {
   const override = process.env.PUBLIC_STORAGE_URL;
   const raw = override ?? `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/+$/, "")}/storage`;
+  return validatedBase(raw);
+}
+
+function validatedBase(raw: string): string {
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Invalid public storage URL configuration"); }
   if (!/^https?:\/\//i.test(raw) || /[\x00-\x20\x7f\\?#]/.test(raw) || /^https?:\/\/[^/]*@/i.test(raw) ||
@@ -169,22 +173,21 @@ function photoUrl(value: unknown, base: string): string {
   return storageError();
 }
 
-export async function projectAuthMe(database: ReadDatabase, identity: Pick<SanctumIdentity, "userId">, now: Date) {
+export async function projectOwnProfile(
+  database: ReadDatabase,
+  identity: Pick<SanctumIdentity, "userId">,
+  now: Date,
+  includeMainPhoto = false,
+) {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid auth/me clock");
   const bindId = (value: unknown) => {
     const safe = id(value);
     return database.dialect === "sqlite" ? BigInt(safe) : String(safe);
   };
-  const userId = bindId(identity.userId);
-  const users = await database.all<Row>(
-    "SELECT id, name, username, email, email_verified_at, created_at FROM users WHERE id = ? LIMIT 2", [userId],
-  );
-  if (users.length !== 1) return storageError();
-  const u = users[0];
-  const user = {
-    id: id(u.id), name: requiredText(u.name), username: requiredText(u.username), email: requiredText(u.email),
-    email_verified_at: timestamp(u.email_verified_at), created_at: timestamp(u.created_at),
-  };
+  if (typeof identity.userId !== "string" || !/^[0-9]+$/.test(identity.userId) || BigInt(identity.userId) <= BigInt(0)) {
+    return storageError();
+  }
+  const userId = database.dialect === "sqlite" ? BigInt(identity.userId) : identity.userId;
   const profiles = await database.all<Row>(
     `SELECT id, first_name, last_name, gender, marital_status, marriage_intention, date_of_birth,
       height, bio, favorite_bible_verse, denomination_id, faith_level, church_name, profile_location_id,
@@ -197,7 +200,7 @@ export async function projectAuthMe(database: ReadDatabase, identity: Pick<Sanct
 
   const projectProfile = async (p: Row) => {
     const profileId = bindId(p.id);
-    const [denominations, professions, locations, photoRows, interestRows] = await Promise.all([
+    const [denominations, professions, locations, photoRows, interestRows, mainPhotoRows] = await Promise.all([
       p.denomination_id === null ? [] : database.all<Row>(
         "SELECT id, name FROM denominations WHERE id = ? AND deleted_at IS NULL LIMIT 2", [bindId(p.denomination_id)],
       ),
@@ -215,6 +218,9 @@ export async function projectAuthMe(database: ReadDatabase, identity: Pick<Sanct
           FROM interests INNER JOIN interest_profile ON interest_profile.interest_id = interests.id
           WHERE interest_profile.profile_id = ?`, [profileId],
       ),
+      includeMainPhoto ? database.all<Row>(
+        "SELECT path FROM profile_photos WHERE profile_id = ? AND is_main = 1 ORDER BY `order` LIMIT 1", [profileId],
+      ) : [],
     ]);
     if (denominations.length > 1 || professions.length > 1 || locations.length > 1) return storageError();
     const named = (rows: Row[]) => rows.length ? { id: id(rows[0].id), name: requiredText(rows[0].name) } : null;
@@ -260,9 +266,30 @@ export async function projectAuthMe(database: ReadDatabase, identity: Pick<Sanct
       minAgePreference: nullableInteger(p.min_age_preference), maxAgePreference: nullableInteger(p.max_age_preference),
       relationshipGoals: json(p.relationship_goals), isActive: boolean(p.is_active) ?? storageError(), isVerified: boolean(p.is_verified) ?? storageError(),
       createdAt: timestamp(p.created_at), updatedAt: timestamp(p.updated_at),
+      ...(includeMainPhoto ? {
+        profileImage: mainPhotoRows.length
+          ? photoUrl(mainPhotoRows[0].path, validatedBase(process.env.APP_URL ?? "http://localhost:3000"))
+          : null,
+      } : {}),
     };
   };
-  const profile = profiles.length ? await projectProfile(profiles[0]) : null;
+  return profiles.length ? await projectProfile(profiles[0]) : null;
+}
+
+export async function projectAuthMe(database: ReadDatabase, identity: Pick<SanctumIdentity, "userId">, now: Date) {
+  if (!Number.isFinite(now.getTime())) throw new Error("Invalid auth/me clock");
+  const safe = id(identity.userId);
+  const userId = database.dialect === "sqlite" ? BigInt(safe) : String(safe);
+  const users = await database.all<Row>(
+    "SELECT id, name, username, email, email_verified_at, created_at FROM users WHERE id = ? LIMIT 2", [userId],
+  );
+  if (users.length !== 1) return storageError();
+  const u = users[0];
+  const user = {
+    id: id(u.id), name: requiredText(u.name), username: requiredText(u.username), email: requiredText(u.email),
+    email_verified_at: timestamp(u.email_verified_at), created_at: timestamp(u.created_at),
+  };
+  const profile = await projectOwnProfile(database, identity, now, false);
   const settingsRows = await database.all<Row>(
     `SELECT \`key\`, CAST(\`value\` AS CHAR) AS value FROM settings WHERE \`key\` IN (
       'subscription.enabled', 'subscription.alternative_message', 'payment.stripe_enabled',

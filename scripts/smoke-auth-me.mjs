@@ -14,6 +14,7 @@ import third from "../migrations/mysql/003-login-attempts.json" with { type: "js
 import references from "../tests/fixtures/public-references.json" with { type: "json" };
 import accounts from "../tests/fixtures/auth-me.json" with { type: "json" };
 import schema from "../contracts/auth-me-response.schema.json" with { type: "json" };
+import profileSchema from "../contracts/profile-response.schema.json" with { type: "json" };
 import passwords from "../tests/fixtures/php-passwords.json" with { type: "json" };
 import openapi from "../contracts/openapi.json" with { type: "json" };
 
@@ -28,9 +29,21 @@ const validate = addFormats(new Ajv2020({ strict: true, allErrors: true })).comp
 const validateLogin = addFormats(new Ajv2020({ strict: true, allErrors: true }))
   .addSchema(schema, "auth-me-response.schema.json")
   .compile(openapi.paths["/api/v1/auth/login"].post.responses["200"].content["application/json"].schema);
+const validateProfile = addFormats(new Ajv2020({ strict: true, allErrors: true }))
+  .addSchema(schema, "auth-me-response.schema.json").compile(profileSchema);
+const validateRefresh = new Ajv2020({ strict: true }).compile(openapi.paths["/api/v1/auth/refresh"].post.responses["200"].content["application/json"].schema);
 const admin = await createConnection({ ...config, database: undefined });
 let created = false;
 let child;
+
+async function stopServer() {
+  const running = child;
+  child = undefined;
+  if (running && running.exitCode === null && running.signalCode === null) {
+    running.kill();
+    await once(running, "exit", { signal: AbortSignal.timeout(5000) });
+  }
+}
 
 try {
   await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
@@ -51,20 +64,23 @@ try {
   const port = listener.address().port;
   await new Promise((resolve, reject) => listener.close((error) => error ? reject(error) : resolve()));
   const base = `http://127.0.0.1:${port}`;
-  child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
-    stdio: "ignore",
-    env: { ...process.env, DB_DATABASE: database, APP_URL: base },
-  });
-  let ready = false;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    if (child.exitCode !== null) break;
-    try {
-      ready = (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(1000) })).status === 200;
-      if (ready) break;
-    } catch { /* Wait for the local production server to bind. */ }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-  }
-  assert.ok(ready, "Production server did not start; run npm run build first");
+  const startServer = async () => {
+    child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+      stdio: "ignore",
+      env: { ...process.env, DB_DATABASE: database, APP_URL: base },
+    });
+    let ready = false;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (child.exitCode !== null) break;
+      try {
+        ready = (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(1000) })).status === 200;
+        if (ready) break;
+      } catch { /* Wait for the local production server to bind. */ }
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    assert.ok(ready, "Production server did not start; run npm run build first");
+  };
+  await startServer();
   const url = `${base}/api/v1/auth/me`;
   const call = (headers) => fetch(url, { headers, signal: AbortSignal.timeout(5000) });
   assert.equal((await call()).status, 401);
@@ -76,10 +92,10 @@ try {
   const loginBody = await loggedIn.json();
   assert.equal(loggedIn.status, 200);
   assert.ok(validateLogin(loginBody), JSON.stringify(validateLogin.errors));
-  const token = loginBody.data.token;
-  const tokenId = token.split("|")[0];
+  let token = loginBody.data.token;
+  let tokenId = token.split("|")[0];
   assert.equal((await call({ Authorization: `Bearer 101|${secret}` })).status, 401);
-  const headers = { Authorization: `Bearer ${token}` };
+  let headers = { Authorization: `Bearer ${token}` };
   const response = await call(headers);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -92,9 +108,39 @@ try {
   }
   console.log("HTTP login -> me: PHP bcrypt verified, opaque token issued, previous token refused, complete private schema valid.");
 
-  const [before] = await admin.execute("SELECT last_used_at FROM personal_access_tokens WHERE id=?", [tokenId]);
+  const callProfile = () => fetch(`${base}/api/v1/profile`, { headers, signal: AbortSignal.timeout(5000) });
+  let profileResponse = await callProfile();
+  let profileBody = await profileResponse.json();
+  assert.equal(profileResponse.status, 200);
+  assert.ok(validateProfile(profileBody), JSON.stringify(validateProfile.errors));
+  assert.equal(profileBody.data.profileImage, `${base}/profile-photos/main.jpg`);
+  await stopServer();
+  await startServer();
+  profileResponse = await callProfile();
+  profileBody = await profileResponse.json();
+  assert.equal(profileResponse.status, 200);
+  assert.ok(validateProfile(profileBody), JSON.stringify(validateProfile.errors));
+  assert.equal(profileBody.data.id, 801);
+  console.log("HTTP restoration: stored Bearer restores /profile after a real server restart, without cookies.");
+
+  const refreshUrl = `${base}/api/v1/auth/refresh`;
+  assert.equal((await fetch(refreshUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: token }) })).status, 401);
+  const rotated = await fetch(refreshUrl, { method: "POST", headers, signal: AbortSignal.timeout(5000) });
+  const rotation = await rotated.json();
+  assert.equal(rotated.status, 200);
+  assert.ok(validateRefresh(rotation), JSON.stringify(validateRefresh.errors));
+  const previous = token;
+  token = rotation.data.token;
+  tokenId = token.split("|")[0];
+  headers = { Authorization: `Bearer ${token}` };
+  assert.equal((await call({ Authorization: `Bearer ${previous}` })).status, 401);
+  assert.equal((await callProfile()).status, 200);
+  console.log("HTTP rotation: valid Bearer replaced atomically; body-only refreshToken refused and old credential invalidated.");
+
   await admin.query("RENAME TABLE settings TO unavailable_settings");
   try {
+    assert.equal((await callProfile()).status, 200);
+    const [before] = await admin.execute("SELECT last_used_at FROM personal_access_tokens WHERE id=?", [tokenId]);
     const unavailable = await call(headers);
     assert.equal(unavailable.status, 503);
     assert.deepEqual(await unavailable.json(), { success: false, message: "Service temporarily unavailable" });
@@ -114,13 +160,13 @@ try {
   assert.ok(Number(limited.headers.get("retry-after")) > 0);
   console.log("HTTP login admission: shared account limit 429 with Retry-After.");
 } finally {
-  if (child && child.exitCode === null) {
-    child.kill();
-    await once(child, "exit", { signal: AbortSignal.timeout(5000) }).catch(() => {});
-  }
   try {
-    if (created) await admin.query(`DROP DATABASE \`${database}\``);
+    await stopServer();
   } finally {
-    await admin.end();
+    try {
+      if (created) await admin.query(`DROP DATABASE \`${database}\``);
+    } finally {
+      await admin.end();
+    }
   }
 }

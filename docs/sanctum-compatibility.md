@@ -5,10 +5,11 @@
 Le verificateur et l'adaptateur commun SQLite/MySQL sont maintenant utilises
 par [GET /api/v1/auth/me](auth-me.md), premiere route protegee par Bearer.
 Le lot [login/logout](auth-sessions.md) fournit maintenant connexion, emission et
-revocation du jeton courant. Refresh et sessions cookies restent hors perimetre.
+revocation du jeton courant. La rotation Bearer est maintenant implementee ;
+les sessions cookies restent hors perimetre.
 Aucune donnee historique ou de production n'est lue.
 
-Les verifications locales comportent 320 tests standards et 47 tests MariaDB,
+Les verifications locales comportent 341 tests standards et 72 tests MariaDB,
 ainsi qu'un smoke HTTP 200/401/503 sur un serveur de production local avec base
 temporaire. Aucun jeton reel n'est utilise. La parite Laravel/mobile et le
 resultat distant de CI MySQL 8.4 ne sont pas encore confirmes.
@@ -107,8 +108,9 @@ des utilisateurs. Les donnees historiques et l'execution Laravel restent non ver
 4. Traiter les sessions web, providers/morph maps et les erreurs HTTP explicitement.
 5. Fait pour me : last_used_at et users.last_seen_at transactionnels. Le
    verificateur seul reste sans ecriture ; evenement TokenAuthenticated non emule.
-6. Fait sur fixtures : login, me, logout et refus du jeton revoque. Refresh et
-   anciens binaires restent a valider. Ne pas confondre ID de compte, profil et jeton.
+6. Fait sur fixtures : login, me/profile, rotation Bearer, logout et refus du jeton
+   revoque. L'intercepteur et les anciens binaires restent a valider. Ne pas
+   confondre ID de compte, profil et jeton.
 7. Comparer avec l'execution de Laravel verrouille avant de basculer un client.
 
 Aucun nouveau filtre banni/actif/verifie n'est ajoute silencieusement dans le
@@ -140,3 +142,9 @@ et ne doit nettoyer que ses propres bases. Dates/fuseaux, collation, contraintes
 revocation et IDs longs ont ete testes sur MariaDB local. La CI MySQL 8.4 reste
 a confirmer. Cette integration ne valide pas encore les tokens historiques,
 les sessions cookies ni tous les effets du Guard Laravel. Voir evolution.md.
+
+La rotation ne cree pas de credential de recuperation distinct. Elle exige un
+Bearer valide, preserve abilities/expires_at du courant et ne touche pas les
+autres appareils. C'est un durcissement explicite par rapport aux valeurs par
+defaut legacy. Le service ne peut pas ressusciter un token expire. Voir le
+[contrat de restauration](session-restoration.md) pour le statut du mobile.

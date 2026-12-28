@@ -1,14 +1,13 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
 import { withReadDatabase, withWriteDatabase } from "../database";
 import type { LoginCredentials } from "./login-input";
 import { reserveLoginAttempt } from "./login-rate-limit";
 import { verifyDummyPassword, verifyLaravelPassword } from "./password";
 import { projectAuthMe } from "./me-profile";
-import { UnauthenticatedError } from "./me";
+import { UnauthenticatedError } from "./authenticated";
 import { getSanctumTokenLookup } from "./sanctum";
 import { verifySanctumForWrite } from "./sanctum-database";
-import { sqlAuthTime } from "./time";
+import { issuePersonalToken } from "./token-issuer";
 
 export class InvalidCredentialsError extends Error {}
 
@@ -34,18 +33,8 @@ export async function loginAccount(credentials: LoginCredentials, now = new Date
     const [locked] = await database.all(`SELECT password FROM users WHERE id = ? LIMIT 1${database.dialect === "mysql" ? " FOR UPDATE" : ""}`, [userId]);
     if (!locked || locked.password !== account.password) throw new InvalidCredentialsError();
     const data = await projectAuthMe(database, { userId: account.id as string }, now);
-    const prefix = process.env.SANCTUM_TOKEN_PREFIX ?? "";
-    if (prefix.length > 128 || /[^\x21-\x7e]|,/.test(prefix)) throw new Error("Invalid token prefix configuration");
-    const secret = prefix + randomBytes(32).toString("hex");
-    const tokenHash = createHash("sha256").update(secret).digest("hex");
-    const time = sqlAuthTime(now);
     await database.run("DELETE FROM personal_access_tokens WHERE tokenable_type=? AND tokenable_id=?", ["Modules\\Core\\Models\\User", userId]);
-    await database.run(`INSERT INTO personal_access_tokens
-      (tokenable_type,tokenable_id,name,token,abilities,expires_at,created_at,updated_at)
-      VALUES (?,?,'auth_token',?,'["*"]',NULL,?,?)`, ["Modules\\Core\\Models\\User", userId, tokenHash, time, time]);
-    const [inserted] = await database.all(`SELECT CAST(${database.dialect === "mysql" ? "LAST_INSERT_ID()" : "last_insert_rowid()"} AS CHAR) AS id`);
-    if (typeof inserted?.id !== "string" || !/^[1-9][0-9]*$/.test(inserted.id)) throw new Error("Invalid issued token identity");
-    return { ...data, token: `${inserted.id}|${secret}`, token_type: "Bearer" as const };
+    return { ...data, ...await issuePersonalToken(database, account.id as string, now) };
   });
 }
 

@@ -6,6 +6,9 @@ Le [plan](migration-plan.md) reste la reference du perimetre global.
 
 ## Reference publiee
 
+- Commit 645a0b7 : login/logout publies apres 320 tests standards et 47 tests
+  MariaDB ; parcours HTTP login -> me -> logout -> 401 valide sur fixtures.
+
 - Commit 911be79 : pilotes des quatre referentiels publics sur SQLite/MySQL,
   migrations et recette dediee. 200 tests locaux et 20 tests MariaDB verifies.
 - Serveur local XAMPP : MariaDB 10.11 ; PHP 8.3 disponible. Aucune base de
@@ -138,3 +141,60 @@ pas des comptes utilisables sur la recette principale.
 
 Prochain lot : contrat de refresh et restauration de session mobile (notamment
 GET /profile), avant inscription/OTP et les mutations de profil.
+
+## Lot valide cote backend : profil propre et rotation Bearer
+
+### Jalon 1 - Contrats et decision de compatibilite
+
+- [x] GET /profile releve : profil direct avec profileImage, sans settings/user,
+  404 Profil non configure quand aucun profil n'existe. Pas de creation sur GET.
+- [x] Refresh releve : Bearer valide obligatoire, rotation du seul jeton courant,
+  reponse sous data.token/data.token_type. Aucun refreshToken emis ou accepte seul.
+- [x] Incompatibilite mobile confirmee : l'intercepteur 401 envoie un refreshToken
+  sans Bearer et attend une reponse racine. Ce flux n'est pas securisable par un
+  simple alias serveur ; correction client distincte avant bascule complete.
+- [x] Durcissement explicite : la rotation conserve les capacites et l'expiration
+  absolue du jeton courant ; pas de promotion vers * ni de prolongation implicite.
+- [x] Projection de profil partagee sans requetes settings inutiles.
+- [x] Rotation transactionnelle et refus des jetons anciens/expires verifies.
+- [x] Parcours de relance avec Bearer stocke, MySQL et HTTP valides.
+
+La restauration actuelle du mobile efface ses credentials sur tout echec de
+fetchProfile, meme reseau/503. Le serveur ne masquera pas une panne en profil
+fictif ni un compte sans profil en succes ; ce correctif de resilience mobile
+reste egalement a traiter avant une validation utilisateur en conditions reelles.
+
+### Jalon 2 - Integration des deux moteurs
+
+- 21 nouveaux tests SQLite passent : profil direct, mainPhoto, independance des
+  settings, 404 sans profil, rotation du seul jeton courant, permissions et date
+  limite conservees, refus du corps refreshToken seul et rollback de l'emission.
+- 25 nouveaux cas MariaDB ajoutes, 72 tests de cette suite passent. Ils couvrent
+  notamment la concurrence de rotation et une expiration raccourcie pendant
+  l'attente du verrou : la rotation relit la politique courante, pas un vieux snapshot.
+- Les anciens tests me/login passent apres extraction de la projection et de
+  l'emetteur de jetons. Le schema me reste ferme et refuse profileImage ; le
+  schema profile l'exige sans dupliquer tous les champs.
+- Aucun schema ni nouvelle famille de credentials n'est ajoute dans ce lot.
+
+### Jalon 3 - Verification finale
+
+- npm run check : lint, typage, 341 tests standards et build reussis.
+- npm run test:mysql : 72 tests MariaDB passes, dont les 25 nouveaux cas profil/rotation.
+- npm run test:auth:http : login, profil, arret/redemarrage reel du serveur puis
+  restauration avec le meme Bearer, rotation, ancien jeton 401, nouveau profil
+  200, logout et replay 401. Les cas panne settings et admission 429 restent valides.
+- Relecture independante sans anomalie concrete dans le perimetre examine.
+- Configuration, bases et comptes historiques non modifies ; aucun fichier du
+  mobile modifie. Les bases de tests temporaires sont supprimees a la fin.
+- Publication du lot demandee apres validation ; configuration locale et bases
+  exclues du commit. L'identifiant est disponible dans l'historique Git.
+
+### Suite et limites
+
+Le parcours backend est valide sur donnees synthetiques, pas sur un binaire
+mobile publie. Aligner le parsing de refresh explicite sur data.token et revoir
+l'intercepteur 401 sans credential de recuperation fictif ; ne pas effacer la
+session sur un echec reseau/503. L'identite utilisateur doit provenir de login/me,
+pas de l'ID de profil. Voir session-restoration.md pour les correctifs clients.
+Register/OTP restent prevus apres cette validation de session.

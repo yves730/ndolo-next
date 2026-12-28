@@ -35,6 +35,11 @@ import { POST as logout } from "@/app/api/v1/auth/logout/route";
 import { sessionEmail, sessionPassword, sessionHash } from "../support/session-fixture";
 import passwordFixtures from "../fixtures/php-passwords.json";
 import openapi from "../../contracts/openapi.json";
+import profileSchema from "../../contracts/profile-response.schema.json";
+import { getOwnProfile, ProfileNotConfiguredError } from "@/server/profile";
+import { refreshCurrentToken } from "@/server/auth/refresh";
+import { GET as ownProfile } from "@/app/api/v1/profile/route";
+import { POST as refresh } from "@/app/api/v1/auth/refresh/route";
 
 const ajv = new Ajv2020({ strict: true, allErrors: true }).addSchema(lookups);
 const validateMe = addFormats(new Ajv2020({ strict: true, allErrors: true })).compile(authMeSchema);
@@ -514,5 +519,276 @@ describe("Login and logout on MariaDB/MySQL", () => {
     vi.stubEnv("DB_DATABASE", `${databaseName}_absent`);
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect((await postLogin()).status).toBe(503);
+  });
+});
+
+describe("Own profile and current-token refresh on MariaDB/MySQL", () => {
+  const validateProfile = addFormats(new Ajv2020({ strict: true, allErrors: true }))
+    .addSchema(authMeSchema, "auth-me-response.schema.json").compile(profileSchema);
+  const credential = `101|${secret}`;
+  const profileRequest = (authorization = `Bearer ${credential}`, query = "") => new Request(
+    `http://localhost/api/v1/profile${query}`, { headers: { Authorization: authorization } },
+  );
+  const refreshRequest = (authorization = `Bearer ${credential}`) => new Request("http://localhost/api/v1/auth/refresh", {
+    method: "POST", headers: { Authorization: authorization },
+  });
+  const storedTokens = async () => (await admin!.query<RowDataPacket[]>(
+    "SELECT CAST(id AS CHAR) AS id,tokenable_type,CAST(tokenable_id AS CHAR) AS tokenable_id,name,token,abilities,expires_at,last_used_at,created_at,updated_at FROM personal_access_tokens ORDER BY id",
+  ))[0];
+
+  beforeEach(async () => {
+    await seedMe();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("returns the direct complete own profile with APP_URL main photo and no auth/me envelope", async () => {
+    const profile = await getOwnProfile(credential, now);
+    expect({ ...profile, interests: [...profile.interests].sort((a, b) => a.id - b.id) }).toEqual({
+      ...authMeExpected.profile, profileImage: "http://localhost:3000/profile-photos/main.jpg",
+    });
+    expect(profile).not.toHaveProperty("personalityTraits");
+    expect(profile).not.toHaveProperty("user");
+    expect(validateProfile({ success: true, data: profile }), JSON.stringify(validateProfile.errors)).toBe(true);
+    expect(await meActivity()).toEqual({
+      token: { last_used_at: "2026-01-02 03:04:05.000000", updated_at: "2026-01-02 03:04:05.000000" },
+      user: { last_seen_at: "2026-01-02 03:04:05.000000", updated_at: "2026-01-02 03:04:05.123456" },
+    });
+  });
+
+  it("keeps profileImage on APP_URL while photos use PUBLIC_STORAGE_URL", async () => {
+    vi.stubEnv("APP_URL", "https://app.example.invalid/base/");
+    vi.stubEnv("PUBLIC_STORAGE_URL", "https://storage.example.invalid/photos/");
+    const response = await ownProfile(profileRequest());
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(response.headers.get("Content-Type")).toContain("application/json");
+    expect(validateProfile(body), JSON.stringify(validateProfile.errors)).toBe(true);
+    expect(body.data.profileImage).toBe("https://app.example.invalid/base/profile-photos/main.jpg");
+    expect(body.data.photos[0].url).toBe("https://storage.example.invalid/photos/profile-photos/main.jpg");
+    for (const value of [secret, "SYNTHETIC_PASSWORD", "SYNTHETIC_REMEMBER", "SYNTHETIC_OTP", "SYNTHETIC_PUSH", "Bob Private"]) {
+      expect(JSON.stringify(body)).not.toContain(value);
+    }
+  });
+
+  it("keeps both old validators closed while allowing profileImage only on the profile contract", () => {
+    const profile = { ...authMeExpected.profile, profileImage: null };
+    expect(validateProfile({ success: true, data: profile })).toBe(true);
+    expect(validateProfile({ success: true, data: { ...profile, personalityTraits: [] } })).toBe(false);
+    expect(validateMe({ success: true, data: { ...authMeExpected, profile } })).toBe(false);
+    expect(validateLogin({ success: true, data: { ...authMeExpected, profile, token: "synthetic", token_type: "Bearer" } })).toBe(false);
+  });
+
+  it("returns null profileImage, not another photo, when no main photo exists", async () => {
+    await admin!.query("UPDATE profile_photos SET is_main=0 WHERE profile_id=801");
+    const body = await (await ownProfile(profileRequest())).json();
+    expect(body.data.profileImage).toBeNull();
+    expect(body.data.photoCount).toBe(2);
+    expect(validateProfile(body), JSON.stringify(validateProfile.errors)).toBe(true);
+  });
+
+  it("does not query settings or require the user DTO to project a profile", async () => {
+    await admin!.query("UPDATE users SET username=NULL WHERE id=501");
+    await admin!.query("RENAME TABLE settings TO profile_test_hidden_settings");
+    try {
+      expect((await getOwnProfile(credential, now)).id).toBe(801);
+      expect((await ownProfile(profileRequest())).status).toBe(200);
+    } finally {
+      await admin!.query("RENAME TABLE profile_test_hidden_settings TO settings");
+    }
+  });
+
+  it("reads fresh state on two requests with the same Bearer and ignores cross-owner query IDs", async () => {
+    const first = await ownProfile(profileRequest(undefined, "?userId=702&profileId=802&id=802"));
+    expect((await first.json()).data).toMatchObject({ id: 801, bio: "Synthetic bio" });
+    await admin!.query("UPDATE profiles SET bio='Synthetic fresh profile' WHERE id=801");
+    const second = await ownProfile(profileRequest(undefined, "?user_id=702&profile_id=802"));
+    expect(second.status).toBe(200);
+    expect((await second.json()).data).toMatchObject({ id: 801, bio: "Synthetic fresh profile" });
+  });
+
+  it.each(["missing", "soft-deleted"])("returns 404 with no activity for a %s own profile", async (state) => {
+    await admin!.query(state === "missing"
+      ? "UPDATE profiles SET user_id=NULL WHERE id=801"
+      : "UPDATE profiles SET deleted_at='2026-01-01 00:00:00' WHERE id=801");
+    const before = await meActivity();
+    await expect(getOwnProfile(credential, now)).rejects.toBeInstanceOf(ProfileNotConfiguredError);
+    const response = await ownProfile(profileRequest());
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ success: false, message: "Profil non configur\u00e9" });
+    expect(await meActivity()).toEqual(before);
+  });
+
+  it.each(["invalid enum", "duplicate profile"])("returns 503 with no activity for %s", async (failure) => {
+    await admin!.query(failure === "invalid enum"
+      ? "UPDATE profiles SET faith_level='invalid' WHERE id=801"
+      : "UPDATE profiles SET user_id=501 WHERE id=802");
+    const before = await meActivity();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await ownProfile(profileRequest());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+    expect(await meActivity()).toEqual(before);
+  });
+
+  it.each(["Basic abc", "Bearer 101|wrong", "Bearer 999|unknown", "Bearer 101|bad, Bearer duplicate"])(
+    "rejects %s on both new HTTP handlers without activity", async (authorization) => {
+      const before = await meActivity();
+      const tokens = await storedTokens();
+      for (const response of [await ownProfile(profileRequest(authorization)), await refresh(refreshRequest(authorization))]) {
+        expect(response.status).toBe(401);
+        expect(response.headers.get("WWW-Authenticate")).toBe("Bearer");
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+        expect(await response.json()).toEqual({ message: "Unauthenticated." });
+      }
+      expect(await meActivity()).toEqual(before);
+      expect(await storedTokens()).toEqual(tokens);
+    },
+  );
+
+  it("rejects absent Bearer and body-only refreshToken even when storage is unavailable", async () => {
+    vi.stubEnv("DB_DATABASE", `${databaseName}_absent`);
+    expect((await ownProfile(new Request("http://localhost/api/v1/profile"))).status).toBe(401);
+    const response = await refresh(new Request("http://localhost/api/v1/auth/refresh", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: credential }),
+    }));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ message: "Unauthenticated." });
+  });
+
+  it("reports storage outages as 503 on both handlers without activity or rotation", async () => {
+    const before = await meActivity();
+    const tokens = await storedTokens();
+    vi.stubEnv("DB_DATABASE", `${databaseName}_absent`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const response of [await ownProfile(profileRequest()), await refresh(refreshRequest())]) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+    }
+    expect(await meActivity()).toEqual(before);
+    expect(await storedTokens()).toEqual(tokens);
+  });
+
+  it.each(["expired", "revoked"])("rejects a persisted %s token on both handlers without activity", async (state) => {
+    await admin!.query(state === "expired"
+      ? "UPDATE personal_access_tokens SET expires_at='2025-01-01 00:00:00' WHERE id=101"
+      : "DELETE FROM personal_access_tokens WHERE id=101");
+    const before = await meActivity();
+    await expect(refreshCurrentToken(credential, now)).rejects.toBeInstanceOf(UnauthenticatedError);
+    expect((await ownProfile(profileRequest())).status).toBe(401);
+    expect((await refresh(refreshRequest())).status).toBe(401);
+    expect(await meActivity()).toEqual(before);
+  });
+
+  it("rotates only the current token, retaining other devices, owners and model tokens with restricted policy", async () => {
+    for (const [id, owner, plaintext, type] of [
+      [102, 501, "synthetic-mysql-old-device", "Modules\\Core\\Models\\User"],
+      [103, 702, "synthetic-mysql-other-owner", "Modules\\Core\\Models\\User"],
+      [104, 501, "synthetic-mysql-other-model", "Unrelated\\Model"],
+    ] as const) await admin!.execute(`INSERT INTO personal_access_tokens
+      (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
+      VALUES (?,?,?,'auth_token',?,'["*"]','2026-01-01 00:00:00')`,
+      [id, type, owner, createHash("sha256").update(plaintext).digest("hex")]);
+    await admin!.query(`UPDATE personal_access_tokens SET abilities='["messages:read"]',
+      expires_at='2027-01-02 03:04:05.123456' WHERE id=101`);
+    const before = await storedTokens();
+    const result = await refreshCurrentToken(credential, now);
+    expect(result.token_type).toBe("Bearer");
+    const [id, plaintext] = result.token.split("|");
+    const tokens = await storedTokens();
+    expect(tokens).toHaveLength(before.length);
+    expect(tokens.filter((row) => row.id !== id)).toEqual(before.filter((row) => row.id !== "101"));
+    expect(tokens.find((row) => row.id === id)).toMatchObject({
+      token: createHash("sha256").update(plaintext).digest("hex"), abilities: '["messages:read"]',
+      expires_at: "2027-01-02 03:04:05.123456", created_at: "2026-01-02 03:04:05.000000",
+      updated_at: "2026-01-02 03:04:05.000000", last_used_at: null,
+    });
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+    expect(await verifyDatabaseSanctumPersonalToken(result.token, { now })).toEqual({ tokenId: id, userId: "501", abilities: ["messages:read"] });
+    expect(await verifyDatabaseSanctumPersonalToken("102|synthetic-mysql-old-device", { now })).not.toBeNull();
+    expect(await verifyDatabaseSanctumPersonalToken("103|synthetic-mysql-other-owner", { now })).not.toBeNull();
+  });
+
+  it("returns only nested token/token_type over HTTP and replaces rather than accumulating sessions", async () => {
+    const response = await refresh(refreshRequest());
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(body).toEqual({ success: true, message: "Token rafra\u00eechi avec succ\u00e8s", data: { token: expect.any(String), token_type: "Bearer" } });
+    expect(Object.keys(body.data).sort()).toEqual(["token", "token_type"]);
+    expect((await storedTokens())).toHaveLength(1);
+    expect((await refresh(refreshRequest())).status).toBe(401);
+    const next = await refreshCurrentToken(body.data.token, now);
+    expect(await storedTokens()).toHaveLength(1);
+    expect(await verifyDatabaseSanctumPersonalToken(body.data.token, { now })).toBeNull();
+    expect(await verifyDatabaseSanctumPersonalToken(next.token, { now })).not.toBeNull();
+  });
+
+  it("rotates without profiles, settings or a valid user DTO", async () => {
+    await admin!.query("UPDATE users SET username=NULL WHERE id=501");
+    await admin!.query("RENAME TABLE profiles TO refresh_test_hidden_profiles, settings TO refresh_test_hidden_settings");
+    try {
+      const response = await refresh(refreshRequest());
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(await verifyDatabaseSanctumPersonalToken(body.data.token, { now })).not.toBeNull();
+    } finally {
+      await admin!.query("RENAME TABLE refresh_test_hidden_profiles TO profiles, refresh_test_hidden_settings TO settings");
+    }
+  });
+
+  it.each(["prefix", "trigger"])("rolls back deletion and keeps the old credential valid on %s issuance failure", async (failure) => {
+    const before = await storedTokens();
+    const activity = await meActivity();
+    if (failure === "prefix") vi.stubEnv("SANCTUM_TOKEN_PREFIX", "invalid,prefix");
+    else await admin!.query("CREATE TRIGGER fail_refresh_issue BEFORE INSERT ON personal_access_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic refresh issuance failure'");
+    try {
+      await expect(refreshCurrentToken(credential, now)).rejects.toThrow();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await refresh(refreshRequest())).status).toBe(503);
+      expect(await storedTokens()).toEqual(before);
+      expect(await meActivity()).toEqual(activity);
+      expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).not.toBeNull();
+    } finally {
+      if (failure === "trigger") await admin!.query("DROP TRIGGER fail_refresh_issue");
+    }
+  });
+
+  it("allows exactly one concurrent rotation of a single valid old credential", async () => {
+    const results = await Promise.allSettled([
+      refreshCurrentToken(credential, now), refreshCurrentToken(credential, now),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((result) => result.status === "rejected" && result.reason instanceof UnauthenticatedError)).toHaveLength(1);
+    for (const result of results) if (result.status === "fulfilled") {
+      expect(await verifyDatabaseSanctumPersonalToken(result.value.token, { now })).not.toBeNull();
+    }
+    expect(await verifyDatabaseSanctumPersonalToken(credential, { now })).toBeNull();
+    expect(await storedTokens()).toHaveLength(1);
+  });
+
+  it("uses current locked expiry and abilities after waiting behind the account lock, not the initial snapshot", async () => {
+    await admin!.query(`UPDATE personal_access_tokens SET expires_at='2030-01-02 03:04:05.654321', abilities='["*"]' WHERE id=101`);
+    await admin!.beginTransaction();
+    let pending: Promise<PromiseSettledResult<Awaited<ReturnType<typeof refreshCurrentToken>>>[]> | undefined;
+    try {
+      await admin!.query("SELECT id FROM users WHERE id=501 FOR UPDATE");
+      pending = Promise.allSettled([refreshCurrentToken(credential, now)]);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await admin!.query(`UPDATE personal_access_tokens SET expires_at='2027-01-02 03:04:05.123456', abilities='["messages:read"]' WHERE id=101`);
+      await admin!.commit();
+      const [result] = await pending;
+      expect(result.status).toBe("fulfilled");
+      if (result.status !== "fulfilled") throw result.reason;
+      const tokens = await storedTokens();
+      expect(tokens).toHaveLength(1);
+      expect(tokens[0]).toMatchObject({ expires_at: "2027-01-02 03:04:05.123456", abilities: '["messages:read"]' });
+      expect(await verifyDatabaseSanctumPersonalToken(result.value.token, { now })).toMatchObject({ abilities: ["messages:read"] });
+    } finally {
+      await admin!.rollback();
+      if (pending) await pending;
+    }
   });
 });

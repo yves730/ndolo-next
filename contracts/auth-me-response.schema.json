@@ -113,7 +113,11 @@
     },
     "profile": {
       "type": "object",
-      "additionalProperties": false,
+      "allOf": [{ "$ref": "#/$defs/profileFields" }],
+      "unevaluatedProperties": false
+    },
+    "profileFields": {
+      "type": "object",
       "required": [
         "id", "firstName", "lastName", "fullName", "gender", "genderLabel",
         "maritalStatus", "maritalStatusLabel", "marriageIntention", "marriageIntentionLabel",

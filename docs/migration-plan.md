@@ -330,6 +330,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] GET auth/me et activite Sanctum valides localement sur fixtures (voir evolution.md).
 - [x] Login/logout et parcours de session verifies sur SQLite/MariaDB et HTTP synthetique.
 - [ ] Contrat refresh et restauration mobile reconcilies.
+- [x] GET profile et rotation Bearer atomique verifies sur fixtures et apres redemarrage serveur.
+- [ ] Client mobile aligne (refresh imbrique, erreurs reseau/503, vrais IDs utilisateur) et teste sur appareil.
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.
 - [ ] Premier referentiel migre et compare.

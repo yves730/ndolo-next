@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OwnProfileResponse",
+  "description": "Success body for Bearer-guarded GET /api/v1/profile. Own profile only, with mainPhoto loaded and personalityTraits omitted. No live Laravel/mobile parity is asserted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["success", "data"],
+  "properties": {
+    "success": { "const": true },
+    "data": {
+      "type": "object",
+      "allOf": [
+        { "$ref": "./auth-me-response.schema.json#/$defs/profileFields" },
+        {
+          "type": "object",
+          "required": ["profileImage"],
+          "properties": {
+            "profileImage": {
+              "type": ["string", "null"],
+              "description": "Main photo path resolved against APP_URL, unlike photos URLs resolved against the public storage disk base. Null when no main photo; no file existence check. Intentional legacy inconsistency."
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

@@ -130,6 +130,13 @@ References : backend `Modules/Subscription/routes/api.php`,
 
 ## Prochaines preuves a produire
 
+Le lot profil/rotation ajoute GET /profile (profil direct + profileImage) et
+POST /auth/refresh (Bearer valide, data.token imbrique). Les preuves serveur
+sont dans session-restoration.md. L'intercepteur mobile sans Bearer et son
+parsing racine ne sont pas compatibles avec le contrat Laravel conserve ; ne
+pas annoncer ce correctif client comme deja fait. Aucun credential de refresh
+distinct n'est cree. La rotation conserve droits et expiration du jeton courant.
+
 Etat Next.js courant : login/me/logout sont implementes sur SQLite/MySQL et
 verifies sur donnees synthetiques. Le succes login conserve user/profile/settings
 et ajoute token/token_type. Ecart delibere : email inconnu et mot de passe faux
