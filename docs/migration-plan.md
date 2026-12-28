@@ -331,6 +331,9 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Login/logout et parcours de session verifies sur SQLite/MariaDB et HTTP synthetique.
 - [x] Backend aligne au protocole refresh du mobile inchange, teste avec ses sources existantes.
 - [x] GET profile et rotation Bearer atomique verifies sur fixtures et apres redemarrage serveur.
+- [x] Inscription email du mobile inchange persistee, photos JPEG et reconnexion verifiees sur serveur reel local.
+- [x] Challenges OTP anonymes, quotas et consommation testes sur SQLite/MariaDB avec SMS simule.
+- [ ] SMS reel, bienvenue asynchrone et reconciliation durable des medias apres crash valides avant production.
 - [ ] Parcours complet sur appareil/Expo et gestion des pannes reseau verifies (aucune modification mobile imposee).
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.

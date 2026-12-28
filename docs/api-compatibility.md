@@ -146,6 +146,13 @@ Voir mobile-session-contract.md, auth-sessions.md et evolution.md.
 2. A faire : confirmer le schema DDL et la collation historiques sans donnees privees.
 3. A faire : execution Laravel isolee pour statuts, headers, erreurs et ordre SQL.
 4. A faire : comparaison HTTP Laravel/Next.js sur les memes fixtures, puis recette mobile.
-5. Fait localement : referentiels, sessions et restauration serveur sur SQLite/MySQL. Suite : inscription au format mobile, puis recette sur appareil.
+5. Fait localement : referentiels, sessions, restauration et inscription au format mobile sur SQLite/MySQL. Deux parcours executent les services mobiles inchanges en HTTP, sans recette UI sur appareil.
+
+Inscription : compte/profil/interets/photos et session reellement persistes,
+reconnexion et lecture des medias apres redemarrage verifiees. OTP reste un
+challenge independant, jamais une verification implicite du compte email.
+SMS reel et recuperation durable des medias orphelins non valides/termines ;
+voir registration-otp.md et reprise.md. Suite : mutations de profil selon les
+appels mobiles, puis CRUD photos, sans changer le client.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

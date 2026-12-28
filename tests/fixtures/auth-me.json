@@ -16,6 +16,7 @@
     "ALTER TABLE profiles ADD COLUMN faith_level VARCHAR(255)",
     "ALTER TABLE profiles ADD COLUMN church_name VARCHAR(255)",
     "ALTER TABLE profiles ADD COLUMN profile_location_id INTEGER REFERENCES profile_locations(id) ON DELETE SET NULL",
+    "ALTER TABLE profiles ADD COLUMN location_display TEXT",
     "ALTER TABLE profiles ADD COLUMN location_precise TINYINT DEFAULT 0",
     "ALTER TABLE profiles ADD COLUMN profession_id INTEGER REFERENCES professions(id) ON DELETE SET NULL",
     "ALTER TABLE profiles ADD COLUMN education_level VARCHAR(255)",

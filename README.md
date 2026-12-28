@@ -24,6 +24,10 @@ sont implementes. [Profil propre et rotation Bearer](docs/session-restoration.md
 sont aussi disponibles. Le [contrat du mobile inchange](docs/mobile-session-contract.md)
 est maintenant la reference : le backend emet le refreshToken attendu et sert
 le renouvellement JSON sans Bearer, avec reponse a la racine.
+L'[inscription et OTP](docs/registration-otp.md) ajoutent la creation reelle du
+compte/profil/photos et des challenges SMS independants. L'envoi SMS reel n'est
+pas configure ni valide. Le [point de reprise](docs/reprise.md) recense les
+limites avant production et le prochain lot.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -35,12 +39,16 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
   avec leurs enveloppes et champs propres, pas une liste id/name generique.
 - `GET /api/v1/auth/me` avec projection privee complete et activite transactionnelle.
 - `POST /api/v1/auth/login` avec hashes PHP compatibles et rotation transactionnelle.
-- `POST /api/v1/auth/logout` avec revocation du seul jeton courant.
+- `POST /api/v1/auth/logout` avec revocation du jeton legacy courant ou de la session mobile courante.
 - `GET /api/v1/profile` direct avec mainPhoto/profileImage et sans requetes settings.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
+- `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
+- `POST /api/v1/auth/send-verification-code`, `/resend-verification-code` et
+  `/verify-phone` gerent un challenge anonyme, sans verifier implicitement un compte.
+- Medias JPEG locaux servis sous `/storage/profile-photos/{filename}` et son alias legacy.
 - Pilote local uniquement, aucune connexion a la production.
-- Aucun ORM, fournisseur d'authentification, stockage media ou worker impose.
+- Aucun ORM ni worker impose ; stockage media local et adaptateur SMS Twilio explicites.
 - Le projet Laravel et le projet mobile ne sont pas modifies par ce socle.
 
 ## Prerequis
@@ -91,9 +99,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres adaptation au mobile : 360 tests standards et 80 tests
-MariaDB reussis, lint, typage et build valides. Le test optionnel des sources
-mobiles inchangees passe egalement. Les GET publics et le parcours
+Verification locale apres inscription/OTP : 556 tests standards et 102 tests
+MariaDB reussis, lint, typage et build valides. Les deux tests optionnels des sources
+mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
 
@@ -127,7 +135,10 @@ npm run test:mobile-contract
 Ce test local optionnel charge les fichiers existants du depot frere Ndolo-Mobile,
 sans les modifier. Il utilise le vrai HTTP et une base temporaire, avec un faux
 adaptateur AsyncStorage natif ; il verifie login, 401 concurrents, refresh explicite,
-stockage des deux champs et logout. Expo/iOS/Android et les ecrans ne sont pas
+stockage des deux champs et logout. Un second parcours cree un compte avec le
+payload d'onboarding,
+relit utilisateur/profil/photos/interets/operation en SQL, redemarre le serveur,
+charge les JPEGs et se reconnecte avec le mot de passe persiste. Expo/iOS/Android et les ecrans ne sont pas
 executes ni type-checkes. Le depot frere est requis ; la CI de ce seul depot ne
 pretend pas verifier un client absent. Axios de test respecte la plage declaree
 par le mobile et n'est utilise que comme dependance de developpement.

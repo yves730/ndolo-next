@@ -6,6 +6,7 @@ import migration001 from "../../migrations/mysql/001-reference-pilot.json";
 import migration002 from "../../migrations/mysql/002-auth-me.json";
 import migration003 from "../../migrations/mysql/003-login-attempts.json";
 import migration004 from "../../migrations/mysql/004-mobile-refresh-sessions.json";
+import migration005 from "../../migrations/mysql/005-registration-otp.json";
 import publicFixture from "../fixtures/public-references.json";
 import authMeFixture from "../fixtures/auth-me.json";
 import { sessionEmail, sessionPassword, sessionHash, sessionNow } from "../support/session-fixture";
@@ -55,7 +56,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004]) await admin.query(statement);
+  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005]) await admin.query(statement);
 });
 
 afterAll(async () => {

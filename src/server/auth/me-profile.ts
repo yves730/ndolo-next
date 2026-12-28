@@ -190,7 +190,7 @@ export async function projectOwnProfile(
   const userId = database.dialect === "sqlite" ? BigInt(identity.userId) : identity.userId;
   const profiles = await database.all<Row>(
     `SELECT id, first_name, last_name, gender, marital_status, marriage_intention, date_of_birth,
-      height, bio, favorite_bible_verse, denomination_id, faith_level, church_name, profile_location_id,
+      height, bio, favorite_bible_verse, denomination_id, faith_level, church_name, profile_location_id, location_display,
       location_precise, profession_id, education_level, looking_for_gender, min_age_preference,
       max_age_preference, CAST(relationship_goals AS CHAR) AS relationship_goals,
       is_active, is_verified, created_at, updated_at
@@ -258,7 +258,7 @@ export async function projectOwnProfile(
       faithLevel: faith.value, faithLevelLabel: faith.label, churchName: text(p.church_name), location,
       locationDisplay: location
         ? [location.city, location.state, location.country].filter((part) => part !== null && part !== "" && part !== "0").join(", ")
-        : "Non sp\u00e9cifi\u00e9e",
+        : text(p.location_display) ?? "Non sp\u00e9cifi\u00e9e",
       locationPrecise: boolean(p.location_precise) ?? false, profession: named(professions),
       educationLevel: education.value, educationLevelLabel: education.label,
       photos, photoCount: photos.length, interests, interestCount: interests.length,

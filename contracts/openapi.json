@@ -3,7 +3,7 @@
   "info": {
     "title": "Ndolo migration pilot API",
     "version": "0.1.0",
-    "description": "Public references and Bearer auth/me, own profile, login, refresh and logout contracts on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity or completed session validation. Generic 503 errors are deliberate safe responses, not legacy exception parity."
+    "description": "Public references, registration, independent phone OTP, generated profile JPEGs and Bearer auth/me, own profile, login, refresh and logout contracts on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity, real SMS delivery or completed session validation. Generic 503 errors are deliberate safe responses, not legacy exception parity."
   },
   "servers": [
     {
@@ -16,6 +16,97 @@
       "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Sanctum personal access token. Managed tokens also require an active linked family and matching password fingerprint; mobile_session without its bridge is denied. No cookie session support." }
     },
     "schemas": {
+      "AccountCredentials": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["user", "profile", "subscription_enabled", "subscription_alternative_message", "available_payment_methods", "token", "token_type", "refreshToken"],
+        "properties": {
+          "user": { "$ref": "./auth-me-response.schema.json#/$defs/user" },
+          "profile": { "anyOf": [{ "type": "null" }, { "$ref": "./auth-me-response.schema.json#/$defs/profile" }] },
+          "subscription_enabled": { "type": "boolean" },
+          "subscription_alternative_message": { "type": ["string", "null"] },
+          "available_payment_methods": {
+            "type": "array", "uniqueItems": true,
+            "items": { "enum": ["stripe", "paypal", "flutterwave", "cinetpay", "maviance"] }
+          },
+          "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Treat the entire credential as confidential." },
+          "refreshToken": { "$ref": "#/components/schemas/RefreshCredential" },
+          "token_type": { "const": "Bearer" }
+        }
+      },
+      "RegistrationInput": {
+        "type": "object",
+        "description": "Unknown fields are stripped, not persisted. Never grants roles, subscriptions, administrative or verification privileges. Names/password lengths use Unicode code points; first/last names require at least two points after trimming. Optional name defaults to combined first/last names and must remain at most 255 points. Nonempty phone/proof fields are rejected, not bound implicitly.",
+        "required": ["email", "password", "password_confirmation", "first_name", "last_name", "gender", "date_of_birth"],
+        "properties": {
+          "email": { "type": "string", "format": "email", "maxLength": 255, "description": "Trimmed before validation; duplicate email gives 422." },
+          "password": { "type": "string", "minLength": 8, "maxLength": 1024, "description": "Unicode code points; must also satisfy the runtime password hashing policy." },
+          "password_confirmation": { "type": "string", "description": "Must exactly equal password." },
+          "name": { "type": "string", "minLength": 1, "maxLength": 255, "description": "Optional display name; whitespace-only rejected." },
+          "first_name": { "type": "string", "minLength": 2, "maxLength": 255 },
+          "last_name": { "type": "string", "minLength": 2, "maxLength": 255 },
+          "gender": { "enum": ["male", "female"] },
+          "date_of_birth": { "type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Real calendar date; age 18 through 100 inclusive at current UTC date." },
+          "denomination_id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "Existing non-deleted denomination." },
+          "profession_id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "Existing profession." },
+          "faith_level": { "enum": ["new_convert", "growing_disciple", "mature", "leader"] },
+          "church_name": { "type": "string", "maxLength": 255 },
+          "education_level": { "enum": ["primary", "middle_school", "high_school", "vocational", "bachelor", "master", "doctorate", "other"] },
+          "bio": { "type": "string", "maxLength": 500 },
+          "location_display": { "type": "string", "maxLength": 500 },
+          "looking_for_gender": { "enum": ["male", "female"] },
+          "min_age_preference": { "type": "integer", "minimum": 18, "maximum": 100 },
+          "max_age_preference": { "type": "integer", "minimum": 18, "maximum": 100, "description": "Must not be less than min_age_preference when both are supplied." },
+          "relationship_goals": { "oneOf": [{ "type": "string", "maxLength": 500 }, { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 500 } }] },
+          "interests": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "All IDs must exist." },
+          "photos": {
+            "type": "array", "maxItems": 6,
+            "description": "Optional raw canonical base64 only, no data URI or remote URL. At most 5 MiB decoded per image; at most one is_main. First photo is main if none specified. Sharp validates JPEG/PNG/GIF/WebP and at most 40 million pixels, rotates and re-encodes JPEG without source metadata. Main image fits 1920x1920; thumbnail fits/crops 400x400. No photos is valid.",
+            "items": { "type": "object", "required": ["data"], "properties": {
+              "data": { "type": "string", "minLength": 4, "maxLength": 6990508, "pattern": "^[A-Za-z0-9+/]+={0,2}$", "description": "Length must be a multiple of four; decoding and re-encoding must preserve canonical base64; decoded bytes <=5242880." },
+              "is_main": { "type": "boolean" }
+            } }
+          },
+          "height": { "type": "integer", "minimum": 90, "maximum": 250 },
+          "marital_status": { "enum": ["single", "divorced", "widowed", "separated"] },
+          "phone": { "enum": [null, ""], "description": "Omit. Any nonempty value gives 422; no account binding." },
+          "phone_verification_token": { "enum": [null, ""], "description": "Omit. Any nonempty value gives 422." },
+          "verification_token": { "enum": [null, ""], "description": "Omit. Any nonempty value gives 422." }
+        }
+      },
+      "PhoneCodeInput": {
+        "type": "object", "required": ["phone"],
+        "properties": { "phone": { "type": "string", "maxLength": 64, "description": "International number starting with + after trimming; libphonenumber-js valid, no extension, canonicalized to E.164. No default country or account lookup." } }
+      },
+      "PhoneVerifyInput": {
+        "type": "object", "required": ["phone", "code"],
+        "properties": {
+          "phone": { "type": "string", "maxLength": 64, "description": "Same international validation/canonicalization as send; requires +, no extension." },
+          "code": { "type": "string", "pattern": "^[0-9]{6}$" }
+        }
+      },
+      "PhoneCodeAccepted": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+        "properties": {
+          "success": { "const": true }, "message": { "const": "Code de verification pris en charge." },
+          "data": { "type": "object", "additionalProperties": false, "required": ["phone", "expires_in_minutes", "code"], "properties": {
+            "phone": { "type": "string", "pattern": "^\\+[1-9][0-9]{1,14}$" },
+            "expires_in_minutes": { "const": 10 }, "code": { "type": "null" }
+          } }
+        }
+      },
+      "PhoneVerified": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+        "properties": {
+          "success": { "const": true }, "message": { "const": "Numero de telephone verifie." },
+          "data": { "type": "object", "additionalProperties": false, "required": ["phone", "phone_verified", "verification_token", "next_step"], "properties": {
+            "phone": { "type": "string", "pattern": "^\\+[1-9][0-9]{1,14}$" },
+            "phone_verified": { "const": true },
+            "verification_token": { "type": "string", "pattern": "^pv1\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.[0-9a-f]{64}$", "description": "Confidential receipt, SHA-256 hash only stored, valid five minutes. Not an access token and not accepted by registration; does not verify/link any account." },
+            "next_step": { "const": "onboarding_step" }
+          } }
+        }
+      },
       "RefreshCredential": {
         "type": "string",
         "pattern": "^r1\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.[0-9a-f]{64}$",
@@ -29,6 +120,73 @@
       }
     },
     "responses": {
+      "RegistrationBadJson": {
+        "description": "Malformed JSON or invalid UTF-8; no internals exposed.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["message"], "properties": { "message": { "const": "Malformed JSON" } } } } }
+      },
+      "RegistrationBodyTooLarge": {
+        "description": "Body exceeds the endpoint byte limit, enforced while streaming even without Content-Length.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["message"], "properties": { "message": { "const": "Request body too large" } } } } }
+      },
+      "RegistrationUnsupportedMedia": {
+        "description": "Content-Type must be application/json (parameters allowed).",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["message"], "properties": { "message": { "const": "Content-Type must be application/json" } } } } }
+      },
+      "RegistrationInvalid": {
+        "description": "Invalid fields, confirmation, age, references, duplicate email, password policy, photos or nonempty phone/proof. No credentials issued. Error arrays keyed by field; no success field.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["message", "errors"],
+          "properties": {
+            "message": { "const": "Les donn\u00e9es fournies sont invalides." },
+            "errors": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+          }
+        } } }
+      },
+      "RegistrationRateLimited": {
+        "description": "Shared registration limits (3/email and 20 global per minute), process request capacity (2), password or photo capacity. No credentials issued.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "Retry-After": { "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["success", "message"], "properties": {
+          "success": { "const": false }, "message": { "enum": ["Trop de tentatives. Reessayez plus tard.", "Reessayez plus tard."] }
+        } } } }
+      },
+      "PhoneCodeAccepted": {
+        "description": "Provider accepted the SMS request; not proof of handset delivery. Raw OTP is never returned, including locally.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhoneCodeAccepted" } } }
+      },
+      "PhoneCodeInvalid": {
+        "description": "Wrong, unknown, expired, consumed or exhausted code has the same closed failure. Input validation has distinct safe field messages; no account lookup.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "oneOf": [
+          { "type": "object", "additionalProperties": false, "required": ["success", "message"], "properties": { "success": { "const": false }, "message": { "const": "Code invalide ou expire." } } },
+          { "type": "object", "additionalProperties": false, "required": ["message"], "properties": { "message": { "const": "Les donnees fournies sont invalides." } } },
+          { "type": "object", "additionalProperties": false, "required": ["message", "errors"], "properties": {
+            "message": { "const": "Numero de telephone invalide." },
+            "errors": { "type": "object", "additionalProperties": false, "required": ["phone"], "properties": { "phone": { "const": ["Un numero international valide est requis."] } } }
+          } },
+          { "type": "object", "additionalProperties": false, "required": ["message", "errors"], "properties": {
+            "message": { "const": "Un code a six chiffres est requis." },
+            "errors": { "type": "object", "additionalProperties": false, "required": ["code"], "properties": { "code": { "const": ["Code invalide."] } } }
+          } }
+        ] } } }
+      },
+      "PhoneCodeRateLimited": {
+        "description": "Send/resend share 60-second cooldown, 5 sends/hour/phone, database-backed global 20/minute and phone 1/minute. Failures can consume reserved quota.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "Retry-After": { "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["success", "message"], "properties": {
+          "success": { "const": false }, "message": { "const": "Trop de tentatives. Reessayez plus tard." }
+        } } } }
+      },
       "Unauthenticated": {
         "description": "Missing, malformed, invalid, expired or revoked credential; refresh body proof, when present, is authoritative even with a valid Bearer. Managed families must be active with matching password fingerprint. No credential issued or activity written; invalid families and their accesses cannot authenticate.",
         "headers": {
@@ -60,6 +218,108 @@
     }
   },
   "paths": {
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "registerAccount", "summary": "Create an unverified account and profile with managed session credentials",
+        "description": "Public JSON endpoint; maximum 42 MiB (44040192 bytes), bounded streaming read. Optional mobile photos are raw base64, max six and 5 MiB decoded each, validated/re-encoded by Sharp. Unknown/private fields stripped; no privilege grants. Nonempty phone, phone_verification_token or verification_token gives 422: OTP never implicitly links an account. Email and profile remain unverified. Transaction creates user/profile/interests/photo metadata, managed access/refresh credentials and operation marker with welcome_pending=1, not a sent email. Stage photos then publish before DB commit. Uncertain commit acknowledgement is resolved using the operation marker; never delete committed files, only clean files owned by the failed operation. No cookie session. Success is exactly the existing complete login data under data, not root token fields. Cache-Control: private, no-store. See docs/registration-otp.md.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegistrationInput" } } } },
+        "responses": {
+          "201": {
+            "description": "Account/profile and managed credentials committed; email/profile remain unverified.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+              "properties": { "success": { "const": true }, "message": { "const": "Inscription r\u00e9ussie" }, "data": { "$ref": "#/components/schemas/AccountCredentials" } }
+            } } }
+          },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/RegistrationInvalid" },
+          "429": { "$ref": "#/components/responses/RegistrationRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/send-verification-code": {
+      "post": {
+        "operationId": "sendPhoneVerificationCode", "summary": "Request an SMS challenge without account lookup",
+        "description": "Public JSON, bounded at 4096 bytes. Canonical E.164 via libphonenumber-js, explicit + required. Six random digits, ten-minute expiry, five incorrect attempts, send/resend cooldown 60 seconds, five sends/hour/phone plus shared global 20/minute and phone 1/minute. Requires OTP_HASH_KEY (64 hex characters) and configured Twilio SDK adapter; absent/failed provider gives 503, never fake success. HMAC-SHA256 binds phone, nonce and code; only hash stored, no raw OTP in responses/logs/local output. No User created/updated. Provider acceptance is not handset delivery.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhoneCodeInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PhoneCodeAccepted" },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PhoneCodeInvalid" },
+          "429": { "$ref": "#/components/responses/PhoneCodeRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/resend-verification-code": {
+      "post": {
+        "operationId": "resendPhoneVerificationCode", "summary": "Replace a phone challenge using the shared send limits",
+        "description": "Same public JSON input and 4096-byte bound as send. Same canonical phone, provider, HMAC, ten-minute expiry and shared limits; no cooldown bypass. Replaces prior challenge and receipt, never returns raw OTP. No account lookup or user mutation. Missing/failing SMS configuration gives 503, not 200.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhoneCodeInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PhoneCodeAccepted" },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PhoneCodeInvalid" },
+          "429": { "$ref": "#/components/responses/PhoneCodeRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/verify-phone": {
+      "post": {
+        "operationId": "verifyPhoneCode", "summary": "Consume a phone challenge and issue a five-minute receipt",
+        "description": "Public JSON, bounded at 4096 bytes; canonical international phone and six-digit string code. Wrong/unknown/expired/used/exhausted code gives identical 422. Five failed attempts maximum; success atomically consumes code and stores only SHA-256 of a pv1.UUID.hex64 receipt valid five minutes. Requires OTP_HASH_KEY. Does not create/update User, set account phone verification, issue a login session or bind an account. Receipt is not accepted by registration. Future optional phone binding requires an explicit designed contract; never infer last phone or IP.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhoneVerifyInput" } } } },
+        "responses": {
+          "200": {
+            "description": "Challenge consumed and receipt committed; phone_verified describes this challenge only, not an account.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhoneVerified" } } }
+          },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PhoneCodeInvalid" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/storage/profile-photos/{filename}": {
+      "get": {
+        "operationId": "getRegistrationPhoto", "summary": "Read a generated JPEG with existing photo metadata",
+        "description": "No authentication. Metadata existence in profile_photos is checked, not an ACL or owner/visibility authorization. Accepts generated lowercase UUIDv4.jpg or UUIDv4-thumb.jpg only, not arbitrary paths. Unknown/invalid filename or absent metadata gives empty 404. Referenced file absent, corrupt, oversized or unavailable, or database failure gives safe 503. Bounded file read, JPEG boundary check and no symlink following where supported. Every response has private, no-store and nosniff.",
+        "security": [],
+        "parameters": [{ "name": "filename", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:-thumb)?\\.jpg$" } }],
+        "responses": {
+          "200": {
+            "description": "Generated JPEG, at most 16 MiB.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Content-Type-Options": { "schema": { "const": "nosniff" } } },
+            "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "404": {
+            "description": "Unknown or invalid filename, or absent metadata; empty body.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Content-Type-Options": { "schema": { "const": "nosniff" } } }
+          },
+          "503": {
+            "description": "Metadata/file storage unavailable or referenced JPEG corrupt; no internal details.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Content-Type-Options": { "schema": { "const": "nosniff" } } },
+            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["message"], "properties": { "message": { "const": "Service temporarily unavailable" } } } } }
+          }
+        }
+      }
+    },
     "/api/v1/profile": {
       "get": {
         "operationId": "getOwnProfile",
@@ -181,24 +441,7 @@
               "properties": {
                 "success": { "const": true },
                 "message": { "const": "Connexion r\u00e9ussie" },
-                "data": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["user", "profile", "subscription_enabled", "subscription_alternative_message", "available_payment_methods", "token", "token_type", "refreshToken"],
-                  "properties": {
-                    "user": { "$ref": "./auth-me-response.schema.json#/$defs/user" },
-                    "profile": { "anyOf": [{ "type": "null" }, { "$ref": "./auth-me-response.schema.json#/$defs/profile" }] },
-                    "subscription_enabled": { "type": "boolean" },
-                    "subscription_alternative_message": { "type": ["string", "null"] },
-                    "available_payment_methods": {
-                      "type": "array", "uniqueItems": true,
-                      "items": { "enum": ["stripe", "paypal", "flutterwave", "cinetpay", "maviance"] }
-                    },
-                    "token": { "type": "string", "pattern": "^[0-9]+\\|[^\\s,]+$", "description": "Decimal token ID, pipe and opaque secret; no fixed secret length. Treat the entire credential as confidential." },
-                    "refreshToken": { "$ref": "#/components/schemas/RefreshCredential" },
-                    "token_type": { "const": "Bearer" }
-                  }
-                }
+                "data": { "$ref": "#/components/schemas/AccountCredentials" }
               }
             } } }
           },

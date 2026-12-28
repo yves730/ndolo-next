@@ -145,7 +145,6 @@ describe("GET auth/me on isolated SQLite", () => {
   it("uses related location, keeps inactive interests, and hides deleted denominations", async () => {
     database((db) => {
       db.exec("ALTER TABLE profiles ADD COLUMN interests TEXT");
-      db.exec("ALTER TABLE profiles ADD COLUMN location_display TEXT");
       db.exec("UPDATE profiles SET interests='legacy-not-a-relation', location_display='Wrong legacy display' WHERE id=801");
       db.exec("UPDATE denominations SET is_active=0 WHERE id=30");
     });

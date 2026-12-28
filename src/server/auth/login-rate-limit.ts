@@ -7,13 +7,13 @@ export class LoginRateLimitError extends Error {
   constructor(public retryAfter: number) { super("Login attempt limit exceeded"); }
 }
 
-export async function reserveLoginAttempt(email: string, now: Date): Promise<void> {
+async function reserveAttempt(subject: string, now: Date, scope: string, globalLimit: number, subjectLimit: number): Promise<void> {
   const time = sqlAuthTime(now);
   const nowMs = now.getTime();
   const windowMs = 60_000;
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-  const globalKey = hash("login:global:v1");
-  const accountKey = hash(`login:account:v1:${email.toLowerCase()}`);
+  const globalKey = hash(`${scope}:global:v1`);
+  const accountKey = hash(`${scope}:account:v1:${subject.toLowerCase()}`);
   const retryAfter = await withWriteDatabase(async (database) => {
     const plans: { key: string; attempts: number; start: string }[] = [];
     const save = async () => {
@@ -22,7 +22,7 @@ export async function reserveLoginAttempt(email: string, now: Date): Promise<voi
       }
     };
     // A common lock order serializes reservation only, never password verification.
-    for (const [key, limit] of [[globalKey, 60], [accountKey, 5]] as const) {
+    for (const [key, limit] of [[globalKey, globalLimit], [accountKey, subjectLimit]] as const) {
       const insert = "INSERT INTO auth_login_attempts (bucket,attempts,window_started_at,updated_at) VALUES (?,0,?,?)";
       await database.run(database.dialect === "mysql"
         ? `${insert} ON DUPLICATE KEY UPDATE bucket=bucket`
@@ -42,13 +42,23 @@ export async function reserveLoginAttempt(email: string, now: Date): Promise<voi
         await save();
         return Math.max(1, Math.ceil((startedMs + windowMs - nowMs) / 1000));
       }
-      if (key === globalKey && reset) {
-        await database.run("DELETE FROM auth_login_attempts WHERE bucket <> ? AND window_started_at < ?", [globalKey, sqlAuthTime(new Date(nowMs - 86_400_000))]);
-      }
+      // Cross-scope expiry cleanup must not acquire locks inside a reservation.
       plans.push({ key, attempts: reset ? 1 : attempts + 1, start: reset ? time : start });
     }
     await save();
     return 0;
   });
   if (retryAfter > 0) throw new LoginRateLimitError(retryAfter);
+}
+
+export function reserveLoginAttempt(email: string, now: Date) {
+  return reserveAttempt(email, now, "login", 60, 5);
+}
+
+export function reserveRegistrationAttempt(email: string, now: Date) {
+  return reserveAttempt(email, now, "register", 20, 3);
+}
+
+export function reserveOtpSendAttempt(phone: string, now: Date) {
+  return reserveAttempt(phone, now, "otp-send", 20, 1);
 }

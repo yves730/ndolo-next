@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import nextEnv from "@next/env";
 import { createConnection } from "mysql2/promise";
 import { mysqlConfig } from "./mysql-config.mjs";
@@ -10,6 +12,7 @@ import first from "../migrations/mysql/001-reference-pilot.json" with { type: "j
 import second from "../migrations/mysql/002-auth-me.json" with { type: "json" };
 import third from "../migrations/mysql/003-login-attempts.json" with { type: "json" };
 import fourth from "../migrations/mysql/004-mobile-refresh-sessions.json" with { type: "json" };
+import fifth from "../migrations/mysql/005-registration-otp.json" with { type: "json" };
 import references from "../tests/fixtures/public-references.json" with { type: "json" };
 import accounts from "../tests/fixtures/auth-me.json" with { type: "json" };
 import passwords from "../tests/fixtures/php-passwords.json" with { type: "json" };
@@ -31,6 +34,7 @@ export async function createAuthHttpFixture() {
   const secret = `synthetic-http-only-${randomBytes(16).toString("hex")}`;
   let admin;
   let created = false;
+  let schemaReady = false;
   let child;
   let closing;
   let base;
@@ -83,6 +87,17 @@ export async function createAuthHttpFixture() {
       let failed = false;
       try { await stopServer(); } catch { failed = true; }
       try {
+        if (created && schemaReady) {
+          const [rows] = await admin.query(`SELECT p.path,p.thumbnail_path FROM profile_photos p
+            JOIN profiles f ON f.id=p.profile_id JOIN auth_registration_operations o ON o.user_id=f.user_id`);
+          for (const row of rows) for (const path of [row.path, row.thumbnail_path]) {
+            if (typeof path === "string" && /^profile-photos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:-thumb)?\.jpg$/.exec(path)?.[0] === path) {
+              await rm(join(root, "var", "uploads", path), { force: true });
+            }
+          }
+        }
+      } catch { failed = true; }
+      try {
         if (created) {
           await admin.query(`DROP DATABASE \`${database}\``);
           created = false;
@@ -102,7 +117,8 @@ export async function createAuthHttpFixture() {
     await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
     created = true;
     await admin.query(`USE \`${database}\``);
-    for (const sql of [...first, ...second, ...third, ...fourth]) await admin.query(sql);
+    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth]) await admin.query(sql);
+    schemaReady = true;
     await admin.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
     for (const sql of [...references.data, ...accounts.data]) await admin.query(sql);
     await admin.execute("UPDATE users SET password=? WHERE id=501", [passwords.fixtures[0].hash]);

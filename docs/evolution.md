@@ -203,7 +203,7 @@ session sur un echec reseau/503. L'identite utilisateur doit provenir de login/m
 pas de l'ID de profil. Voir session-restoration.md pour les correctifs clients.
 Register/OTP restent prevus apres cette validation de session.
 
-## Lot en cours : adaptation backend au mobile inchange
+## Lot valide : adaptation backend au mobile inchange
 
 ### Jalon 1 - Contrat mobile prioritaire
 
@@ -263,4 +263,62 @@ Le contrat a traiter comprend photos en base64 brut, IDs de referentiels,
 preferences et relationship_goals parfois absent a cause de l'ordre des mises
 a jour du contexte. Les controles serveur de mot de passe/confirmation, age et
 references restent obligatoires ; photos/localisation non envoyees ne doivent
-pas etre fabriquees. La route register n'est pas encore exposee dans ce lot.
+pas etre fabriquees. La route register n'etait pas encore exposee a ce jalon.
+
+## Lot valide localement : inscription et OTP
+
+- [x] Payload mobile releve : inscription email, photos base64, champs facultatifs
+  conserves, aucune preuve telephone transmise par le parcours normal.
+- [x] Route register et stockage des photos implementes ; aucune verification
+  email/telephone inventee. Une localisation textuelle reste un libelle, pas des coordonnees.
+- [x] Challenge OTP anonyme, HMAC, limites de tentatives/envois et consommation
+  a usage unique implementes sans creer ni modifier un utilisateur.
+- [x] Adaptateur Twilio en echec explicite si non configure ; pas de faux succes
+  ni de code OTP dans les reponses/logs. Acceptance provider != livraison telephone.
+- [x] Migration 005, controles complets et parcours HTTP/mobile valides.
+- [x] Tests et relecture termines ; lot pret pour la publication demandee.
+
+Premieres preuves : tests medias reels (24), inscription SQLite/MySQL (12/8),
+hashs et adaptateur SMS unitaires. Le bord d'expiration OTP a ete corrige : a
+dix minutes exactes, le code n'est plus valide. Les tests OTP utilisaient un
+transport simule au niveau SDK, aucun SMS reel n'a ete envoye.
+
+L'envoi reel necessite SMS_PROVIDER=twilio, TWILIO_ACCOUNT_SID,
+TWILIO_AUTH_TOKEN, TWILIO_FROM et OTP_HASH_KEY (64 chiffres hexadecimaux secrets).
+Ces valeurs ne sont ni fournies par le depot ni reclamees dans le chat.
+
+### Verification finale
+
+- npm run check : lint, typage, 556 tests standards et build de production reussis.
+- npm run test:mysql : 102 tests MariaDB passes, dont 9 inscription et 13 OTP.
+- npm run test:auth:http : login, restauration apres redemarrage, refreshs
+  concurrents, logout/replay et erreurs 503/429 verifies sur serveur reel local.
+- npm run test:mobile-contract : 2 tests passent avec les sources mobiles
+  inchangees. Inscription 201, utilisateur/profil/photos/interets/operation relus
+  en SQL, persistance apres redemarrage, JPEGs/miniature/alias 200 et nouvelle
+  connexion avec le mot de passe du compte cree. AsyncStorage seul est simule.
+- Migrations 001 a 005 : checksums verifies, toutes ignorees a la relance.
+  Seed public : checksum source et donnees destination identiques, aucun ajout.
+- Relecture independante : suppression de la purge transversale des compteurs
+  dans les transactions d'admission, qui pouvait creer un interblocage entre
+  login/register/OTP. Regression MySQL concurrente et preservation des autres
+  compteurs stale testees. La purge de retention reste a organiser hors requetes.
+- npm audit --omit=dev : aucune vulnerabilite signalee. Cela ne vaut pas audit
+  de securite complet. Le depot mobile est propre et n'a pas ete modifie.
+
+### Reserves avant production et reprise
+
+- Blocage de mise en production : pas de reconciliation durable des medias
+  orphelins apres arret brutal ou commit incertain dont la relecture echoue.
+  La compensation normale est testee, mais des fichiers peuvent rester sur disque.
+  Ne jamais les supprimer sur une simple absence lue dans un vieux snapshot.
+- Volume persistant pour var/uploads, limites/timeouts d'upload au proxy,
+  politique de purge des compteurs et configuration SMS reelle restent a qualifier.
+- Aucun SMS reel, email de bienvenue, UI Expo ni execution Laravel valides.
+  OTP ne cree/verifie pas un compte ; le payload email omet telephone et preuve.
+- Estimation indicative backend API : environ 20 %, pas un pourcentage de
+  preparation production ni une mesure issue du nombre de tests. Voir reprise.md
+  pour le perimetre exact et les travaux restants.
+- Prochain lot de developpement : PUT /profile selon les appels mobiles,
+  preferences/localisation, puis CRUD des photos. Aucun nouveau lot commence
+  apres la publication de cette session.

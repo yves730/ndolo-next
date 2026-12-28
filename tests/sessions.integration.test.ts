@@ -182,12 +182,12 @@ describe("Login / me / logout on real SQLite storage", () => {
     expect(check).not.toHaveBeenCalled();
   });
 
-  it("removes only expired counter records when the global window rolls over", async () => {
+  it("resets its own window without deleting unrelated stale counters", async () => {
     await reserveLoginAttempt(sessionEmail, sessionNow);
     const stale = createHash("sha256").update("synthetic-stale-counter").digest("hex");
     database((db) => db.prepare("INSERT INTO auth_login_attempts VALUES (?,1,'2025-01-01 00:00:00','2025-01-01 00:00:00')").run(stale));
     await reserveLoginAttempt(sessionEmail, new Date(sessionNow.getTime() + 60_001));
-    expect(database((db) => db.prepare("SELECT bucket FROM auth_login_attempts WHERE bucket=?").get(stale))).toBeUndefined();
+    expect(database((db) => db.prepare("SELECT bucket FROM auth_login_attempts WHERE bucket=?").get(stale))).toEqual({ bucket: stale });
   });
 
   it("never logs credentials or successful tokens", async () => {

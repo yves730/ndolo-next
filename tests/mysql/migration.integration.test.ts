@@ -11,6 +11,7 @@ import migration from "../../migrations/mysql/001-reference-pilot.json";
 import authMeMigration from "../../migrations/mysql/002-auth-me.json";
 import loginMigration from "../../migrations/mysql/003-login-attempts.json";
 import mobileMigration from "../../migrations/mysql/004-mobile-refresh-sessions.json";
+import registrationMigration from "../../migrations/mysql/005-registration-otp.json";
 import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
 import lookups from "../../contracts/lookup-responses.schema.json";
@@ -88,7 +89,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
