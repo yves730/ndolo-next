@@ -5,6 +5,8 @@ et du backoffice Filament de Ndolo. Migration des API en premier, validation ave
 le mobile existant, puis migration des vues et de l'administration.
 
 Le plan de reference est dans [docs/migration-plan.md](docs/migration-plan.md).
+Le [suivi d'evolution](docs/evolution.md) distingue les travaux en cours des
+jalons effectivement verifies.
 
 La [matrice de compatibilite](docs/api-compatibility.md) recoupe les contrats
 Laravel/mobile. Le [pilote professions](docs/professions-pilot.md) dispose d'un
@@ -15,9 +17,9 @@ La comparaison avec Laravel reste a effectuer.
 Les [autres referentiels publics](docs/public-references.md) disposent aussi de
 leurs routes sur les deux moteurs : interets, traits de personnalite et denominations.
 Le [lot Sanctum](docs/sanctum-compatibility.md) comporte un verificateur et un
-adaptateur SQLite testes sur jetons synthetiques, ainsi qu'un adaptateur commun
-SQLite/MySQL ; aucune route d'authentification n'est encore exposee. Aucun compte
-ni jeton n'est peuple dans la recette publique.
+adaptateur SQLite/MySQL. [GET /api/v1/auth/me](docs/auth-me.md) est protege par
+Bearer et renvoie utilisateur, profil et reglages autorises. Aucun compte ni jeton
+n'est peuple dans la recette publique. Login, logout et refresh restent a faire.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -27,6 +29,7 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
 - `GET /api/v1/professions` connecte en lecture seule a MySQL ou SQLite.
 - `GET /api/v1/interests`, `/api/v1/personality-traits` et `/api/v1/denominations`
   avec leurs enveloppes et champs propres, pas une liste id/name generique.
+- `GET /api/v1/auth/me` avec projection privee complete et activite transactionnelle.
 - Pilote local uniquement, aucune connexion a la production.
 - Aucun ORM, fournisseur d'authentification, stockage media ou worker impose.
 - Le projet Laravel et le projet mobile ne sont pas modifies par ce socle.
@@ -79,10 +82,19 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale : 200 tests sans serveur externe, 20 tests d'integration
-MariaDB, lint, typage et build reussis. Les quatre GET ont aussi ete verifies en
-HTTP sur le serveur Next.js de production local. Voir le guide MySQL pour la
-portee exacte ; cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
+Verification locale apres auth/me : 228 tests sans serveur externe et 35 tests
+d'integration MariaDB, lint, typage et build reussis. Les GET publics et le parcours
+prive synthetique ont ete verifies en HTTP sur le serveur de production local.
+Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
+
+```sh
+npm run build
+npm run test:auth:http
+```
+
+Ce smoke test lance le serveur sur un port local libre et une base temporaire
+`ndolo_next_http_*`. Il verifie 200/401/503 et supprime uniquement sa propre base.
+Aucun identifiant de connexion utilisateur n'est fourni pour la recette publique.
 
 ESLint 9 est temporairement verrouille : les plugins import/accessibilite/React
 de `eslint-config-next` ne declarent pas encore la compatibilite ESLint 10.
@@ -116,7 +128,9 @@ implicitement. `.env.example` et la configuration locale actuelle selectionnent
 ci-dessus. Ne pas ecraser un `.env.local` existant pour changer de moteur.
 
 Le runtime commun `src/server/database.ts` utilise `mysql2` et un snapshot
-`REPEATABLE READ`, `READ ONLY`. Les quatre routes publiques sont asynchrones,
+`REPEATABLE READ`, `READ ONLY` pour les lectures publiques. auth/me utilise une
+transaction d'ecriture limitee au suivi d'activite apres projection reussie.
+Les quatre routes publiques sont asynchrones,
 sans changement de contrat HTTP. L'ajout de MySQL exige bien du SQL, un driver
 et des migrations, pas seulement une variable de configuration.
 

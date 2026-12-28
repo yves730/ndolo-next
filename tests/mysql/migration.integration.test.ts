@@ -8,9 +8,14 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mysqlConfig } from "../../scripts/mysql-config.mjs";
 import migration from "../../migrations/mysql/001-reference-pilot.json";
+import authMeMigration from "../../migrations/mysql/002-auth-me.json";
 import fixture from "../fixtures/public-references.json";
 import lookups from "../../contracts/lookup-responses.schema.json";
 import professionsSchema from "../../contracts/professions-response.schema.json";
+import authMeFixture from "../fixtures/auth-me.json";
+import authMeExpected from "../fixtures/auth-me.expected.json";
+import authMeSchema from "../../contracts/auth-me-response.schema.json";
+import addFormats from "ajv-formats";
 
 vi.mock("server-only", () => ({}));
 
@@ -20,8 +25,11 @@ import { GET as traits } from "@/app/api/v1/personality-traits/route";
 import { GET as denominations } from "@/app/api/v1/denominations/route";
 import { verifyDatabaseSanctumPersonalToken } from "@/server/auth/sanctum-database";
 import { withReadDatabase } from "@/server/database";
+import { getAuthMe } from "@/server/auth/me";
+import { GET as authMe } from "@/app/api/v1/auth/me/route";
 
 const ajv = new Ajv2020({ strict: true, allErrors: true }).addSchema(lookups);
+const validateMe = addFormats(new Ajv2020({ strict: true, allErrors: true })).compile(authMeSchema);
 const routes = [
   { path: "professions", get: professions, validate: ajv.compile(professionsSchema) },
   { path: "interests", get: interests, validate: ajv.getSchema(`${lookups.$id}#/$defs/interestsResponse`)! },
@@ -63,7 +71,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of migration) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -79,7 +87,9 @@ afterAll(async () => {
 beforeEach(async () => {
   selectMysql();
   vi.stubEnv("DB_URL", undefined);
-  for (const table of ["denomination_practices", "churches", "profiles", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
+  vi.stubEnv("APP_URL", "http://localhost:3000");
+  vi.stubEnv("PUBLIC_STORAGE_URL", undefined);
+  for (const table of ["profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
     await admin!.query(`DELETE FROM \`${table}\``);
   }
   await admin!.query("INSERT INTO professions (id,name) VALUES (103,'Medecin'),(42,'Architecte'),(7,'Ingenieur')");
@@ -232,4 +242,139 @@ it("keeps token abilities and explicit expiry boundary semantics", async () => {
 it("propagates auth storage failures rather than reporting invalid credentials", async () => {
   vi.stubEnv("DB_DATABASE", `${databaseName}_absent`);
   await expect(verifyDatabaseSanctumPersonalToken(`101|${secret}`, { now })).rejects.toThrow();
+});
+
+async function seedMe() {
+  for (const statement of authMeFixture.data) await admin!.query(statement);
+  await admin!.execute(`INSERT INTO personal_access_tokens
+    (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
+    VALUES (101, ?, 501, 'auth_token', ?, '["*"]', '2026-01-01 00:00:00')`,
+    ["Modules\\Core\\Models\\User", createHash("sha256").update(secret).digest("hex")]);
+}
+
+function meRequest(authorization = `Bearer 101|${secret}`) {
+  return new Request("http://localhost:3000/api/v1/auth/me", { headers: { Authorization: authorization } });
+}
+
+async function meActivity() {
+  const [token] = await admin!.query<RowDataPacket[]>("SELECT last_used_at,updated_at FROM personal_access_tokens WHERE id=101");
+  const [user] = await admin!.query<RowDataPacket[]>("SELECT last_seen_at,updated_at FROM users WHERE id=501");
+  return { token: token[0], user: user[0] };
+}
+
+function orderedMe(data: Awaited<ReturnType<typeof getAuthMe>>) {
+  return { ...data, profile: data.profile ? { ...data.profile,
+    interests: [...data.profile.interests].sort((a, b) => a.id - b.id),
+  } : null };
+}
+
+describe("Complete auth/me on MariaDB/MySQL", () => {
+  it("returns every expected profile/setting field and matches SQLite", async () => {
+    await seedMe();
+    const clock = new Date("2026-01-02T03:04:05.987Z");
+    const data = await getAuthMe(`101|${secret}`, clock);
+    expect(orderedMe(data)).toEqual(authMeExpected);
+    expect(validateMe({ success: true, data }), JSON.stringify(validateMe.errors)).toBe(true);
+    expect(await meActivity()).toEqual({
+      token: { last_used_at: "2026-01-02 03:04:05.987000", updated_at: "2026-01-02 03:04:05.987000" },
+      user: { last_seen_at: "2026-01-02 03:04:05.987000", updated_at: "2026-01-02 03:04:05.123456" },
+    });
+    expect(await getAuthMe(`101|${secret}`, clock)).toEqual(data);
+
+    const sqlite = new Database(sqlitePath);
+    try {
+      // The differential reference gets its own minimal users/token schema.
+      sqlite.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY,name TEXT,email TEXT,email_verified_at TEXT,
+        password TEXT,remember_token TEXT,created_at TEXT,updated_at TEXT,last_seen_at TEXT,
+        phone_verification_code TEXT,push_token TEXT);
+        CREATE TABLE personal_access_tokens (id INTEGER PRIMARY KEY,tokenable_type TEXT,tokenable_id INTEGER,
+        name TEXT,token TEXT,abilities TEXT,last_used_at TEXT,expires_at TEXT,created_at TEXT,updated_at TEXT)`);
+      for (const statement of [...authMeFixture.sqliteSchema, ...authMeFixture.data]) sqlite.exec(statement);
+      sqlite.prepare(`INSERT INTO personal_access_tokens
+        (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
+        VALUES (101,?,501,'auth_token',?,'["*"]','2026-01-01 00:00:00')`)
+        .run("Modules\\Core\\Models\\User", createHash("sha256").update(secret).digest("hex"));
+    } finally { sqlite.close(); }
+    selectSqlite();
+    expect(orderedMe(await getAuthMe(`101|${secret}`, clock))).toEqual(orderedMe(data));
+  });
+
+  it("serves a private, non-cacheable response with no sensitive fields", async () => {
+    await seedMe();
+    const response = await authMe(meRequest());
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(validateMe(body), JSON.stringify(validateMe.errors)).toBe(true);
+    const json = JSON.stringify(body);
+    for (const value of [secret, "SYNTHETIC_PASSWORD", "SYNTHETIC_REMEMBER", "SYNTHETIC_OTP", "SYNTHETIC_PUSH", "syntheticsecret", "Bob Private"]) expect(json).not.toContain(value);
+  });
+
+  it.each(["Basic abc", "Bearer 101|wrong", "Bearer 999|unknown", "Bearer 101|bad, Bearer duplicate"])("does not update activity for %s", async (authorization) => {
+    await seedMe();
+    const before = await meActivity();
+    const response = await authMe(meRequest(authorization));
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ message: "Unauthenticated." });
+    expect(await meActivity()).toEqual(before);
+  });
+
+  it("does not need a database to reject absent Authorization", async () => {
+    vi.stubEnv("DB_DATABASE", `${databaseName}_absent`);
+    const response = await authMe(new Request("http://localhost/api/v1/auth/me"));
+    expect(response.status).toBe(401);
+  });
+
+  it("keeps storage failure distinct from an invalid token", async () => {
+    vi.stubEnv("DB_DATABASE", `${databaseName}_absent`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await authMe(meRequest());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+  });
+
+  it("returns profile:null and defaults instead of fabricating a profile", async () => {
+    await seedMe();
+    await admin!.query("UPDATE profiles SET deleted_at='2026-01-01 00:00:00' WHERE id=801");
+    await admin!.query("DELETE FROM settings");
+    const data = await getAuthMe(`101|${secret}`, now);
+    expect(data.profile).toBeNull();
+    expect(data.subscription_enabled).toBe(false);
+    expect(data.available_payment_methods).toEqual(["stripe"]);
+    expect(validateMe({ success: true, data })).toBe(true);
+  });
+
+  it.each(["username", "enum", "duplicate profile", "message type"])("returns 503 without activity for invalid %s", async (failure) => {
+    await seedMe();
+    if (failure === "username") await admin!.query("UPDATE users SET username=NULL WHERE id=501");
+    if (failure === "enum") await admin!.query("UPDATE profiles SET faith_level='unknown' WHERE id=801");
+    if (failure === "duplicate profile") await admin!.query("UPDATE profiles SET user_id=501 WHERE id=802");
+    if (failure === "message type") await admin!.query("UPDATE settings SET value='42' WHERE `key`='subscription.alternative_message'");
+    const before = await meActivity();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await authMe(meRequest())).status).toBe(503);
+    expect(await meActivity()).toEqual(before);
+  });
+
+  it("rolls back token activity when the later account write fails", async () => {
+    await seedMe();
+    const before = await meActivity();
+    await admin!.query("CREATE TRIGGER fail_me_activity BEFORE UPDATE ON users FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic activity failure'");
+    try {
+      await expect(getAuthMe(`101|${secret}`, now)).rejects.toThrow();
+      expect(await meActivity()).toEqual(before);
+    } finally {
+      await admin!.query("DROP TRIGGER fail_me_activity");
+    }
+  });
+
+  it("rejects persisted expiry and revocation without activity", async () => {
+    await seedMe();
+    await admin!.query("UPDATE personal_access_tokens SET expires_at='2025-01-01 00:00:00' WHERE id=101");
+    const before = await meActivity();
+    expect((await authMe(meRequest())).status).toBe(401);
+    expect(await meActivity()).toEqual(before);
+    await admin!.query("DELETE FROM personal_access_tokens WHERE id=101");
+    expect((await authMe(meRequest())).status).toBe(401);
+  });
 });

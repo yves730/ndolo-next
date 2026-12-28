@@ -302,7 +302,7 @@ un fournisseur, ajouter sa simulation avant de tester les erreurs externes.
 | --- | --- | --- |
 | Hebergement | Non connu ; serveur Node ou conteneurs requis | Inventaire acces/capacites et essai de deploiement |
 | Base/ORM | Conserver le moteur existant ; ORM non choisi | Schema DDL, contraintes, driver et tests |
-| Pilote local | MySQL local dedie via mysql2 ; SQLite conserve pour comparaison | Verification live MariaDB et CI MySQL 8.4 a consigner ; parite Laravel et moteur deploye encore a confirmer |
+| Pilote local | MySQL local dedie via mysql2 ; SQLite conserve pour comparaison | MariaDB local verifie ; CI MySQL 8.4, parite Laravel et moteur deploye encore a confirmer |
 | Sessions | Compatibilite Sanctum, pas de remplacement arbitraire | Tests tokens/hashes existants sur fixtures |
 | Queue/stockage | Durables et partageables ; fournisseurs non choisis | Contraintes hebergement, reprise et cout |
 | Admin | Remplacement complet progressif | Inventaire des usages/plugins reellement necessaires |
@@ -325,11 +325,13 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Adaptateur Sanctum SQLite teste sur tables d'authentification temporaires.
 - [x] Migration MySQL/MariaDB des pilotes publics et adaptateur Sanctum commun testes localement.
 - [x] Acces SQLite/MySQL commun et scripts de migration/seed locaux ajoutes, sans changement HTTP.
-- [ ] Verification du nouveau lot sur MariaDB local et job CI MySQL 8.4 consignee.
+- [x] Verification du lot referentiels sur MariaDB local consignee.
+- [ ] Resultat distant du job CI MySQL 8.4 confirme.
+- [x] GET auth/me et activite Sanctum valides localement sur fixtures (voir evolution.md).
 - [ ] Contrats historiques valides sur environnement isole.
 - [ ] Schema effectif et hebergement identifies.
 - [ ] Premier referentiel migre et compare.
-- [ ] Strategie Sanctum testee.
+- [ ] Strategie Sanctum complete validee avec Laravel et versions mobiles concernees.
 - [ ] Jalon API atteint.
 - [ ] Site public migre.
 - [ ] Administration et workers remplaces.

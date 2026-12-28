@@ -24,5 +24,6 @@ export function mysqlConfig(env = process.env) {
     timezone: "Z",
     charset: "utf8mb4",
     multipleStatements: false,
+    flags: ["FOUND_ROWS"],
   };
 }

@@ -44,15 +44,24 @@ export async function verifyDatabaseSanctumPersonalToken(
   credential: string,
   options: SanctumVerificationOptions = {},
 ) {
+  if (getSanctumTokenLookup(credential) === null) return null;
+  return withReadDatabase((database) => verifySanctumOnDatabase(credential, database, options));
+}
+
+export async function verifySanctumOnDatabase(
+  credential: string,
+  database: ReadDatabase,
+  options: SanctumVerificationOptions = {},
+  lockToken = false,
+) {
   const lookup = getSanctumTokenLookup(credential);
   if (lookup === null) return null;
 
-  return withReadDatabase(async (database) => {
     const key = lookup.tokenId === null ? lookup.hash : databaseId(lookup.tokenId, database.dialect);
     if (key === null) return null;
     const rows = await database.all(`SELECT CAST(id AS CHAR) AS id, tokenable_type,
       CAST(tokenable_id AS CHAR) AS tokenable_id, token, abilities, created_at, expires_at
-      FROM personal_access_tokens WHERE ${lookup.tokenId === null ? "token" : "id"} = ? LIMIT 1`, [key]);
+      FROM personal_access_tokens WHERE ${lookup.tokenId === null ? "token" : "id"} = ? LIMIT 1${lockToken && database.dialect === "mysql" ? " FOR UPDATE" : ""}`, [key]);
     const candidate = tokenRecord(rows[0]);
     if (candidate === null || databaseId(candidate.id, database.dialect) === null) return null;
 
@@ -68,5 +77,4 @@ export async function verifyDatabaseSanctumPersonalToken(
       findByHash: () => candidate,
       hasUser: () => ownerExists,
     }, options);
-  });
 }

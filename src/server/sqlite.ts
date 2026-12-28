@@ -2,7 +2,7 @@ import "server-only";
 import { resolve } from "node:path";
 import Database from "better-sqlite3";
 
-export function openReadOnlySqliteDatabase(): Database.Database {
+export function openSqliteDatabase(readonly = true): Database.Database {
   if ((process.env.DB_CONNECTION ?? "sqlite") !== "sqlite") {
     throw new Error("Only SQLite is supported by this migration stage");
   }
@@ -22,7 +22,7 @@ export function openReadOnlySqliteDatabase(): Database.Database {
   // The database is external runtime data, not an asset to trace into the build.
   const databasePath = resolve(/* turbopackIgnore: true */ path ?? "database/database.sqlite");
   const database = new Database(databasePath, {
-    readonly: true,
+    readonly,
     fileMustExist: true,
     timeout: 1000,
   });
@@ -37,7 +37,7 @@ export function openReadOnlySqliteDatabase(): Database.Database {
 }
 
 export function withReadOnlyDatabase<T>(read: (database: Database.Database) => T): T {
-  const database = openReadOnlySqliteDatabase();
+  const database = openSqliteDatabase();
   try {
     return database.transaction(() => read(database))();
   } finally {

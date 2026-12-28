@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Ndolo public reference pilot API",
+    "title": "Ndolo migration pilot API",
     "version": "0.1.0",
-    "description": "Public reference pilots backed by isolated read-only SQLite connections. No claim of live Laravel/mobile parity. Examples and recipe data are synthetic. The 503 error is a deliberate pilot contract, not a characterized Laravel error."
+    "description": "Public references and the protected auth/me pilot on SQLite/MySQL. Examples and recipe data are synthetic. No claim of live Laravel/mobile parity. Generic 503 errors are deliberate safe responses, not legacy exception parity."
   },
   "servers": [
     {
@@ -12,6 +12,9 @@
     }
   ],
   "components": {
+    "securitySchemes": {
+      "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Existing Sanctum personal access token; no cookie session support in this pilot." }
+    },
     "responses": {
       "ReferenceUnavailable": {
         "description": "Reference database unavailable or incompatible. Deliberate pilot response, not legacy error parity. No internal details exposed.",
@@ -32,6 +35,28 @@
     }
   },
   "paths": {
+    "/api/v1/auth/me": {
+      "get": {
+        "operationId": "getAuthenticatedAccount",
+        "summary": "Return the current account, profile and public subscription settings",
+        "description": "Bearer only. Preserves the loaded Laravel me response; profile can be null. Updates token/user activity transactionally only after successful projection. No passwords, tokens, OTP, private settings, profileImage or unloaded personalityTraits. No live Laravel/mobile parity asserted.",
+        "security": [{ "sanctumBearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Authenticated account; Cache-Control: private, no-store.",
+            "content": { "application/json": { "schema": { "$ref": "./auth-me-response.schema.json" } } }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or revoked credential. WWW-Authenticate: Bearer. No activity written.",
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["message"],
+              "properties": { "message": { "const": "Unauthenticated." } }
+            } } }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/interests": {
       "get": {
         "operationId": "listInterests",

@@ -55,7 +55,9 @@ existantes peuvent primer : verifier la cible sans afficher les secrets.
 ## Migration versionnee
 
 `npm run db:mysql:migrate` execute `scripts/migrate-mysql.mjs` avec le DDL
-versionne dans `migrations/mysql/001-reference-pilot.json`.
+versionne dans `migrations/mysql/001-reference-pilot.json` puis `002-auth-me.json`.
+La premiere migration deja appliquee n'est pas modifiee ; 002 ajoute le schema
+de lecture profil/settings avec colonnes nullables pour les anciennes fixtures.
 
 - Seuls les hosts loopback `127.0.0.1`, `::1`, `localhost` et la base exacte
   `ndolo_next_recipe` sont acceptes par le script.
@@ -123,15 +125,17 @@ valeurs trop grandes sont refusees, pas arrondies. Les IDs Sanctum restent des
 chaines et acceptent la plage unsigned MySQL, sans imposer sa limite a SQLite.
 
 `auth/sanctum-database.ts` branche le verificateur sur les deux moteurs.
-`auth/sanctum-sqlite.ts` reste une reference de parite SQLite. Aucun des deux
-n'expose de route d'authentification ni ne reproduit les ecritures d'activite
-du Guard Laravel. Voir [Sanctum](sanctum-compatibility.md).
+`auth/sanctum-sqlite.ts` reste une reference de parite SQLite. Le service
+[auth/me](auth-me.md) ajoute une projection privee et les updates d'activite
+dans une transaction READ WRITE distincte, avec verrou sur le jeton. Les autres
+lectures restent READ ONLY. Login/logout/refresh ne sont pas encore exposes.
 
 ## Verification
 
 ```sh
 npm run check
 npm run test:mysql
+npm run test:auth:http
 npm run db:mysql:migrate
 npm run db:mysql:recipe
 ```
@@ -151,8 +155,8 @@ le 503 generique/no-store en cas d'indisponibilite.
 
 Resultats locaux constates :
 
-- npm run check : lint, typage, 200 tests sans serveur externe et build reussis.
-- npm run test:mysql : 20 tests sur MariaDB reel reussis, avec base temporaire
+- npm run check : lint, typage, 228 tests sans serveur externe et build reussis.
+- npm run test:mysql : 35 tests sur MariaDB reel reussis, avec base temporaire
   distincte creee et supprimee par la suite de tests.
 - Les quatre reponses completes comparees a SQLite sur les memes fixtures sont
   identiques (ordre des pratiques compare sans contrainte, comme le contrat).
@@ -165,6 +169,9 @@ Resultats locaux constates :
   chacune des quatre routes publiques. Meme Cache-Control: no-store.
 - Migration relancee : checksum valide, aucune instruction DDL rejouee.
 - Seed relance : source et destination identiques, aucune ligne ecrasee.
+- Migration 002 appliquee puis relancee : 001 et 002 conservees sans rejeu.
+- Smoke HTTP auth/me sur serveur de production local : 200 authentifie complet,
+  401 anonyme/revoque, 503 technique sans trace d'activite. Base de test supprimee.
 
 Ce sont des preuves sur donnees synthetiques locales, pas un test du mobile
 publie ni de Laravel en execution. MySQL 8.4 n'a pas ete lance sur cette machine ;

@@ -2,19 +2,15 @@
 
 ## Statut et limites
 
-Verificateur serveur et adaptateur SQLite testes sur des jetons synthetiques uniquement
-dans le lot historique publie au commit `5448ad6`. Un adaptateur commun
-SQLite/MySQL est maintenant ajoute ; sa verification live reste a consigner.
-Aucune route protegee, connexion, creation/revocation de jeton, session cookie
-ou lecture d'utilisateur historique n'est activee dans ce lot. Le module n'est
-pas branche aux routes publiques et ne constitue pas une migration de l'auth.
-Il ne remplace ni la verification des mots de passe ni les regles metier d'acces.
+Le verificateur et l'adaptateur commun SQLite/MySQL sont maintenant utilises
+par [GET /api/v1/auth/me](auth-me.md), premiere route protegee par Bearer.
+Le lot ne fournit pas encore de connexion, creation/revocation HTTP de jeton,
+refresh ni session cookie. Aucune donnee historique ou de production n'est lue.
 
-Les observations de verification du lot historique concernent SQLite, pas la
-nouvelle integration MySQL. Aucun token reel ni acces reseau d'authentification
-n'est utilise par les tests historiques. Pour le lot courant, executer
-`npm run check` puis la suite separee `npm run test:mysql` ; aucun resultat
-MySQL/MariaDB ni CI MySQL 8.4 n'est encore affirme ici.
+Les verifications locales comportent 228 tests standards et 35 tests MariaDB,
+ainsi qu'un smoke HTTP 200/401/503 sur un serveur de production local avec base
+temporaire. Aucun jeton reel n'est utilise. La parite Laravel/mobile et le
+resultat distant de CI MySQL 8.4 ne sont pas encore confirmes.
 
 Le depot verrouille laravel/sanctum v4.5.0, commit
 `a8f7ef1bd5f8b78159effa1ffae851b0dc72cd8b` (composer.lock).
@@ -34,7 +30,7 @@ restent non verifiees.
 `src/server/auth/sanctum.ts` utilise SHA-256 et timingSafeEqual de node:crypto,
 sans nouvel algorithme de mot de passe ou de signature.
 
-- Credential recu tel quel, sans le mot Bearer ; extraction HTTP a implementer.
+- Credential recu tel quel par le verificateur ; la route me extrait un unique Bearer.
 - Forme id|secret : recherche par ID decimal, hash de tout ce qui suit le premier |.
 - Forme sans | : recherche par hash, comme findToken dans Sanctum 4.5.
 - Les prefixes du secret ne sont ni retires ni normalises.
@@ -51,7 +47,7 @@ sans nouvel algorithme de mot de passe ou de signature.
   non textuelles sont refuses. Ce durcissement est explicite : le Guard original
   ne valide pas les capacites avant de reconnaitre une identite.
 - Le resultat interne contient seulement tokenId, userId, abilities.
-- Les exceptions de stockage remontent a l'adaptateur HTTP futur : ne pas
+- Les exceptions de stockage remontent a l'adaptateur HTTP : ne pas
   convertir une panne SQL en fausse erreur d'identifiants.
 
 Les tests unitaires utilisent des repositories en memoire. Les tests d'integration
@@ -102,14 +98,14 @@ des utilisateurs. Les donnees historiques et l'execution Laravel restent non ver
   reponse incompatibles avec la rotation Sanctum actuelle. Rien ici ne pretend
   corriger ce contrat ou emettre un refresh token.
 
-## Etapes avant une route protegee
+## Jalons d'authentification
 
 1. Confirmer le schema SQL d'authentification et les types polymorphes effectifs.
-2. Fait pour SQLite : adaptateur et tests sur base isolee, sans production.
-3. Definir une projection /auth/me sans donnees sensibles et porter son profil/settings.
+2. Fait sur SQLite/MariaDB : adaptateur et tests isoles, sans production.
+3. Fait : projection /auth/me sans donnees sensibles avec profil/settings complets.
 4. Traiter les sessions web, providers/morph maps et les erreurs HTTP explicitement.
-5. Reprendre les effets Sanctum : last_used_at, evenement TokenAuthenticated,
-   et users.last_seen_at. Ce verificateur n'ecrit rien et ne les reproduit pas.
+5. Fait pour me : last_used_at et users.last_seen_at transactionnels. Le
+   verificateur seul reste sans ecriture ; evenement TokenAuthenticated non emule.
 6. Tester revocation et logout avec identite du jeton courant, puis reconnexion,
    refresh et anciens binaires. Ne pas confondre ID de compte, profil et jeton.
 7. Comparer avec l'execution de Laravel verrouille avant de basculer un client.
@@ -125,17 +121,20 @@ autre valeur DB_CONNECTION. `auth/sanctum-database.ts` utilise maintenant
 `database.ts` avec des appels asynchrones sur les deux moteurs : snapshot commun
 en lecture seule, projections explicites et verification de l'existence du owner.
 Il ne lit ni mot de passe ni profil et ne met a jour aucun champ d'activite.
+Le service me reutilise cette verification sur sa transaction d'ecriture,
+verrouille le jeton et projette les donnees avant les deux updates d'activite.
 
 Les IDs sont lus et conserves comme chaines : maximum signe SQLite
 `9223372036854775807`, maximum unsigned MySQL `18446744073709551615`.
 Le driver mysql2 garde BIGINT et dates en chaines, avec fuseau UTC et transaction
 `REPEATABLE READ`, `READ ONLY`. Les erreurs SQL restent des erreurs de stockage,
-pas des identifiants invalides. Aucune route d'authentification n'est ajoutee.
+pas des identifiants invalides. Le service me utilise READ WRITE pour l'activite,
+sans transformer les quatre referentiels publics en transactions d'ecriture.
 
 Voir le [guide MySQL](mysql-migration.md) : schema local uniquement, users/tokens
 non peuples, profils/eglises/users minimaux et non migres integralement.
 La suite `test:mysql` utilise des bases temporaires uniques `ndolo_next_test_*`
 et ne doit nettoyer que ses propres bases. Dates/fuseaux, collation, contraintes,
-revocation et IDs longs demandent encore des preuves sur le moteur reel ; les
-resultats locaux MariaDB et CI MySQL 8.4 restent a consigner. Cette integration
-ne valide ni les tokens historiques ni les effets du Guard Laravel.
+revocation et IDs longs ont ete testes sur MariaDB local. La CI MySQL 8.4 reste
+a confirmer. Cette integration ne valide pas encore les tokens historiques,
+les sessions cookies ni tous les effets du Guard Laravel. Voir evolution.md.

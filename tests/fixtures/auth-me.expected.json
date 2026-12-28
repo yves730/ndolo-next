@@ -1,0 +1,59 @@
+{
+  "user": {
+    "id": 501,
+    "name": "Alice Example",
+    "username": "alice-example",
+    "email": "alice@example.invalid",
+    "email_verified_at": "2026-01-02T03:04:05.123456Z",
+    "created_at": "2026-01-02T03:04:05.123456Z"
+  },
+  "profile": {
+    "id": 801,
+    "firstName": "Alice",
+    "lastName": "Example",
+    "fullName": "Alice Example",
+    "gender": "female",
+    "genderLabel": "Femme",
+    "maritalStatus": "single",
+    "maritalStatusLabel": "C\u00e9libataire",
+    "marriageIntention": "within-year",
+    "marriageIntentionLabel": "Dans l'ann\u00e9e",
+    "dateOfBirth": "1995-06-15T00:00:00.000000Z",
+    "age": 30,
+    "height": 165,
+    "bio": "Synthetic bio",
+    "favoriteBibleVerse": "Test verse",
+    "denomination": { "id": 30, "name": "Communaute B" },
+    "faithLevel": "mature",
+    "faithLevelLabel": "Foi mature",
+    "churchName": "Synthetic church",
+    "location": { "city": "Douala", "state": "Littoral", "country": "Cameroon", "latitude": 4.0511, "longitude": 9.7679 },
+    "locationDisplay": "Douala, Littoral, Cameroon",
+    "locationPrecise": false,
+    "profession": { "id": 42, "name": "Architecte" },
+    "educationLevel": "bachelor",
+    "educationLevelLabel": "Bachelor's Degree",
+    "photos": [
+      { "id": 9002, "url": "http://localhost:3000/storage/profile-photos/main.jpg", "thumbnailUrl": "http://localhost:3000/storage/profile-photos/main-thumb.jpg", "isMain": true, "order": 0, "createdAt": "2026-01-02T03:04:05.123456Z" },
+      { "id": 9001, "url": "http://localhost:3000/storage/profile-photos/second.jpg", "thumbnailUrl": null, "isMain": false, "order": 1, "createdAt": "2026-01-02T03:04:05.123456Z" }
+    ],
+    "photoCount": 2,
+    "interests": [
+      { "id": 8, "name": "Art", "category": "culture", "icon": "book", "createdAt": null },
+      { "id": 42, "name": "Lecture", "category": "culture", "icon": null, "createdAt": "2026-01-02T03:04:05.123456Z" }
+    ],
+    "interestCount": 2,
+    "lookingForGender": "male",
+    "lookingForGenderLabel": "Homme",
+    "minAgePreference": 25,
+    "maxAgePreference": 40,
+    "relationshipGoals": ["marriage"],
+    "isActive": true,
+    "isVerified": false,
+    "createdAt": "2026-01-02T03:04:05.123456Z",
+    "updatedAt": "2026-01-02T03:04:05.123456Z"
+  },
+  "subscription_enabled": true,
+  "subscription_alternative_message": "Synthetic premium notice",
+  "available_payment_methods": ["paypal"]
+}

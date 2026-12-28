@@ -87,7 +87,9 @@ async function main() {
     source.close();
   }
   const checksum = createHash("sha256").update(JSON.stringify(data)).digest("hex");
-  const migrationChecksum = createHash("sha256").update(readFileSync(new URL("../migrations/mysql/001-reference-pilot.json", import.meta.url))).digest("hex");
+  const migrationChecksums = new Map(["001-reference-pilot", "002-auth-me"].map((name) => [name,
+    createHash("sha256").update(readFileSync(new URL(`../migrations/mysql/${name}.json`, import.meta.url))).digest("hex"),
+  ]));
   const connection = await createConnection(config);
   let locked = false;
   let inTransaction = false;
@@ -105,14 +107,16 @@ async function main() {
       "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
       [config.database],
     );
-    const expectedTables = [...Object.keys(columns), "users", "personal_access_tokens", "ndolo_migrations", "ndolo_recipe_seeds"];
+    const authTables = ["users", "personal_access_tokens", "profile_locations", "profile_photos", "interest_profile", "settings"];
+    const expectedTables = [...Object.keys(columns), ...authTables, "ndolo_migrations", "ndolo_recipe_seeds"];
     if (tables.length !== expectedTables.length || tables.some((table) =>
       !expectedTables.includes(table.name) || table.type !== "BASE TABLE" || table.engine !== "InnoDB")) {
       throw new RecipeError("Unknown or incompatible destination schema; no data copied. Run/review the migration first.");
     }
     const [migrations] = await connection.query("SELECT name, checksum, applied_at FROM ndolo_migrations");
-    if (migrations.length !== 1 || migrations[0].name !== "001-reference-pilot" ||
-        migrations[0].checksum !== migrationChecksum || migrations[0].applied_at === null) {
+    if (migrations.length !== migrationChecksums.size || new Set(migrations.map((migration) => migration.name)).size !== migrationChecksums.size ||
+        migrations.some((migration) => !migrationChecksums.has(migration.name) ||
+          migration.checksum !== migrationChecksums.get(migration.name) || migration.applied_at === null)) {
       throw new RecipeError("Destination migration is unknown, changed or partial; no data copied.");
     }
     await connection.beginTransaction();
@@ -135,7 +139,7 @@ async function main() {
       console.log("Identical source checksum and destination data verified; seed skipped.");
       return;
     }
-    for (const table of [...Object.keys(columns), "users", "personal_access_tokens"]) {
+    for (const table of [...Object.keys(columns), ...authTables]) {
       const [rows] = await connection.query(`SELECT id FROM \`${table}\` LIMIT 1 FOR UPDATE`);
       if (rows.length) throw new RecipeError("Unrecorded nonempty destination; no data copied or overwritten.");
     }

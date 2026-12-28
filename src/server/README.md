@@ -22,7 +22,7 @@ Le tri textuel MySQL explicite `BINARY` conserve l'ordre UTF-8 SQLite malgre
 la collation generale du serveur XAMPP. Les quatre handlers publics attendent
 les services asynchrones sans changer les contrats HTTP.
 Le handler n'initialise ni schema ni donnees. Les scripts de recette sont separes.
-Ni ORM, ni queue, ni session ou route d'authentification ne sont configures a ce stade.
+Ni ORM, ni queue, ni session cookie ne sont configures a ce stade.
 Leur choix depend du schema effectif et de la strategie de compatibilite Sanctum.
 
 `auth/sanctum.ts` verifie les jetons personnels sans dependance SQL.
@@ -31,7 +31,10 @@ seule, sans retourner de donnees privees ni effectuer les effets d'activite du
 Guard Laravel. Il reste une reference de parite pour `auth/sanctum-database.ts`,
 le nouvel adaptateur commun aux deux moteurs. IDs Sanctum conserves en chaines,
 avec bornes propres a chaque moteur, sans lecture des mots de passe.
-Aucune route protegee ou d'authentification ne les utilise encore.
+`auth/me.ts` utilise l'adaptateur dans une transaction d'ecriture avec verrou
+du jeton. Il appelle `auth/me-profile.ts` puis met a jour les deux champs
+d'activite ; toutes les ecritures sont annulees si la projection echoue.
+GET /api/v1/auth/me est la premiere route protegee. Aucun login/logout n'est encore expose.
 
 La recette par defaut cible MySQL local `ndolo_next_recipe`. Les migrations et
 seeds restent des scripts explicites hors runtime, limites au loopback ; le DDL
