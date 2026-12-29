@@ -15,6 +15,7 @@ import fourth from "../migrations/mysql/004-mobile-refresh-sessions.json" with {
 import fifth from "../migrations/mysql/005-registration-otp.json" with { type: "json" };
 import sixth from "../migrations/mysql/006-profile-personality-traits.json" with { type: "json" };
 import seventh from "../migrations/mysql/007-profile-photos.json" with { type: "json" };
+import eighth from "../migrations/mysql/008-password-recovery.json" with { type: "json" };
 import references from "../tests/fixtures/public-references.json" with { type: "json" };
 import accounts from "../tests/fixtures/auth-me.json" with { type: "json" };
 import passwords from "../tests/fixtures/php-passwords.json" with { type: "json" };
@@ -119,7 +120,7 @@ export async function createAuthHttpFixture() {
     await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
     created = true;
     await admin.query(`USE \`${database}\``);
-    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth, ...sixth, ...seventh]) await admin.query(sql);
+    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth, ...sixth, ...seventh, ...eighth]) await admin.query(sql);
     schemaReady = true;
     await admin.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
     for (const sql of [...references.data, ...accounts.data]) await admin.query(sql);
@@ -140,7 +141,7 @@ export async function createAuthHttpFixture() {
     base = `http://127.0.0.1:${port}`;
     await startServer();
     return {
-      base, admin, email: "alice@example.invalid", password: passwords.fixtures[0].password,
+      base, admin, database, email: "alice@example.invalid", password: passwords.fixtures[0].password,
       oldToken: `101|${secret}`,
       async restart() {
         if (closing) throw new Error("HTTP fixture is closed");

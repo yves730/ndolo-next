@@ -8,6 +8,7 @@ import { createConnection, type Connection, type RowDataPacket } from "mysql2/pr
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { mysqlConfig } from "../../scripts/mysql-config.mjs";
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
+import migration008 from "../../migrations/mysql/008-password-recovery.json";
 
 const database = `ndolo_next_test_${process.pid}_${randomBytes(6).toString("hex")}`;
 const script = fileURLToPath(new URL("../../scripts/reconcile-photos.mjs", import.meta.url));
@@ -64,12 +65,14 @@ beforeAll(async () => {
     await admin.query("CREATE TABLE profiles (id INT PRIMARY KEY, deleted_at DATETIME NULL) ENGINE=InnoDB");
     await admin.query(`CREATE TABLE profile_photos (id INT PRIMARY KEY AUTO_INCREMENT, profile_id INT,
       path VARCHAR(255), thumbnail_path VARCHAR(255)) ENGINE=InnoDB`);
-    for (const sql of migration007) await admin.query(sql);
+    for (const sql of [...migration007, ...migration008]) await admin.query(sql);
   } catch { throw new Error("Isolated photo reconciliation fixture setup failed"); }
 });
 
 beforeEach(async () => {
   if (!created) return;
+  await admin!.query("DELETE FROM auth_password_mail");
+  await admin!.query("DELETE FROM auth_password_resets");
   await admin!.query("DELETE FROM profile_photos");
   await admin!.query("DELETE FROM profile_photo_cleanup");
   await admin!.query("DELETE FROM profiles");

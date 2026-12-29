@@ -5,12 +5,17 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createAuthHttpFixture } from "../../scripts/auth-http-fixture.mjs";
 import storage from "../support/mobile-storage";
 import sharp from "sharp";
+import { createSmtpFixture } from "../support/smtp-fixture.mjs";
+
+vi.mock("server-only", () => ({}));
 
 type Pair = { token: string; refreshToken: string };
 type MobileAuthService = {
   login(input: { email: string; password: string }): Promise<Pair>;
   refreshToken(value: string): Promise<Pair>;
   logout(): Promise<void>;
+  forgotPassword(email: string): Promise<void>;
+  resetPassword(token: string, password: string): Promise<void>;
   register(input: Record<string, unknown>): Promise<Pair & {
     user: { id: number; email_verified_at: null };
     profile: { id: number; firstName: string; isVerified: boolean; locationDisplay: string; photos: { url: string }[] };
@@ -41,6 +46,7 @@ let client: MobileClient;
 let service: MobileAuthService;
 let profileService: MobileProfileService;
 let globalGuard: number | undefined;
+let smtp: Awaited<ReturnType<typeof createSmtpFixture>>;
 
 beforeAll(async () => {
   const authFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/auth/authService.ts", import.meta.url));
@@ -51,6 +57,12 @@ beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   await storage.clear();
+  smtp = await createSmtpFixture();
+  for (const [key, value] of Object.entries({ MAIL_MAILER: "smtp", MAIL_HOST: smtp.host, MAIL_PORT: String(smtp.port),
+    MAIL_ENCRYPTION: "none", MAIL_FROM_ADDRESS: "fixture@example.invalid", PASSWORD_RESET_URL: "http://127.0.0.1/reset-fixture",
+    PASSWORD_RESET_ENCRYPTION_KEY: "c".repeat(64) })) vi.stubEnv(key, value);
+  vi.stubEnv("MAIL_USERNAME", "");
+  vi.stubEnv("MAIL_PASSWORD", "");
   fixture = await createAuthHttpFixture();
   vi.stubEnv("EXPO_PUBLIC_API_URL", `${fixture.base}/api/v1`);
   client = await vi.importActual<MobileClient>(clientFile);
@@ -69,6 +81,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try { if (fixture) await fixture.close(); } finally {
+    if (smtp) await smtp.close();
     if (globalGuard !== undefined) axios.interceptors.request.eject(globalGuard);
     await storage.clear();
     vi.unstubAllEnvs();
@@ -260,4 +273,49 @@ it("uploads and deletes with the unchanged native photo service over real multip
     await expect(axios.get(first.url)).rejects.toMatchObject({ response: { status: 404 } });
     await service.logout();
   } finally { vi.unstubAllGlobals(); }
+});
+
+it("changes password and resets via the unchanged helpers after real queued SMTP acceptance", async () => {
+  const email = "mobile-password@example.invalid";
+  const original = "Synthetic-Password-Original!";
+  const changed = "Synthetic-Password-Changed!";
+  const recovered = "Synthetic-Password-Recovered!";
+  const registered = await service.register({ email, password: original, password_confirmation: original,
+    first_name: "Password", last_name: "Fixture", gender: "female", date_of_birth: "1994-06-15" });
+  const response = await client.default.post("/profile/change-password", {
+    current_password: original, new_password: changed, new_password_confirmation: changed,
+  });
+  expect(response.data).toEqual({ success: true, message: expect.any(String) });
+  // The old screen does not clear storage on success; the backend must still revoke both credentials.
+  expect(await client.tokenManager.getToken()).toBe(registered.token);
+  await expect(axios.get(`${fixture.base}/api/v1/profile`, { headers: { Authorization: `Bearer ${registered.token}` } })).rejects.toMatchObject({ response: { status: 401 } });
+  await expect(axios.post(`${fixture.base}/api/v1/auth/refresh`, { refreshToken: registered.refreshToken })).rejects.toMatchObject({ response: { status: 401 } });
+  const pair = await service.login({ email, password: changed });
+  expect((await profileService.getProfile()).id).toBe(registered.profile.id);
+  await service.forgotPassword(email);
+  await service.forgotPassword("mobile-unknown-password@example.invalid");
+  expect(smtp.messages).toHaveLength(0);
+  const previousDatabase = process.env.DB_DATABASE;
+  vi.stubEnv("DB_DATABASE", fixture.database);
+  try {
+    const { deliverPasswordResetMail } = await import("../../src/server/auth/password-mail");
+    expect(await deliverPasswordResetMail()).toEqual({ accepted: 1, failed: 0, skipped: 1 });
+  } finally { vi.stubEnv("DB_DATABASE", previousDatabase); }
+  expect(smtp.messages).toHaveLength(1);
+  const text = smtp.messages[0].text as string;
+  const token = text.match(/pr1\.[0-9a-f-]{36}\.[0-9a-f]{64}/)?.[0];
+  expect(token).toEqual(expect.any(String));
+  expect(text).toContain("#token=");
+  const [queue] = await fixture.admin.execute("SELECT encrypted_token,sent_at FROM auth_password_mail");
+  expect(queue).toEqual([expect.objectContaining({ encrypted_token: "", sent_at: expect.any(String) })]);
+  await service.resetPassword(token!, recovered);
+  await expect(axios.get(`${fixture.base}/api/v1/profile`, { headers: { Authorization: `Bearer ${pair.token}` } })).rejects.toMatchObject({ response: { status: 401 } });
+  await expect(axios.post(`${fixture.base}/api/v1/auth/refresh`, { refreshToken: pair.refreshToken })).rejects.toMatchObject({ response: { status: 401 } });
+  await expect(service.resetPassword(token!, "Synthetic-Password-Replayed!")).rejects.toMatchObject({ statusCode: 400 });
+  const finalPair = await service.login({ email, password: recovered });
+  expect(finalPair.token).not.toBe(pair.token);
+  expect((await profileService.getProfile()).id).toBe(registered.profile.id);
+  const [proofs] = await fixture.admin.execute("SELECT id FROM auth_password_resets");
+  expect(proofs).toEqual([]);
+  await service.logout();
 });

@@ -165,6 +165,15 @@ complete et principale atomique. Quatrieme parcours avec les services mobiles,
 FormData natif adapte dans Node, JPEGs et SQL reels, redemarrage et refus croises.
 Le reducer mobile peut garder une ancienne image avatar apres suppression avant
 le prochain GET ; le serveur ne masque pas ce defaut par une redirection de l'URL
-supprimee. Voir profile-photos.md. Suite : comptes/mots de passe.
+supprimee. Voir profile-photos.md.
+
+Mots de passe : alias serveur /profile/change-password et new_password pris en
+charge sans changer le mobile. Reset accepte {token,password}, compte lie par
+la preuve, email/confirmation verifies seulement si fournis. Changement/reset
+revoquent toutes les sessions Next du compte, sans credentials de remplacement.
+Forgot confirme une queue chiffree et ne renvoie aucune preuve. Cinquieme parcours
+avec helpers existants et SMTP loopback ; ecran forgot simule/reset absent restent
+non branches, aucun mail externe valide. Voir password-recovery.md pour les
+limites SMTP, deploiement du worker et coexistence avec le broker/cookies Laravel.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

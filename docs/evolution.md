@@ -397,3 +397,42 @@ ouverts ; ce lot n'annonce ni livraison SMS ni recette UI Expo.
 Prochain lot : comptes, changement et recuperation du mot de passe selon les
 appels mobiles. Reprises/supervision de stockage en production et cache avatar
 mobile restent a qualifier ; voir profile-photos.md et reprise.md.
+
+## Lot valide localement : changement et recuperation du mot de passe
+
+- [x] Contrats mobiles/Laravel et limites UI releves ; voir password-recovery.md.
+- [x] Changement/reset atomiques, preuves a usage unique et revocations.
+- [x] File email chiffree, worker SMTP et reprise sans enumeration de compte par les reponses normales.
+- [x] Validation, SQL, concurrence et helpers mobiles verifies.
+- [x] Relecture et documentation terminees ; lot pret a publier.
+
+### Resultats verifies
+
+- Changement via /profile/change-password et alias /auth/change-password,
+  normalisation des champs mobiles ; forgot/reset compatibles avec les helpers.
+- Proofs pr1 hash-only, lies a password/email/user, expirees exactement a 60 min,
+  usage unique. Nouvelles demandes remplacent les anciennes ; changement/reset
+  revoquent sessions Next, refreshs et PAT User du seul compte atomiquement.
+- Outbox chiffree, leases et retry SMTP ; API confirme la queue, pas l'envoi.
+  Placeholders NULL-user pour inconnus/social afin d'exercer les memes ecritures
+  et d'echouer aussi en 503 si la queue est absente ; aucun envoi pour ces lignes.
+- Relecture : horloges reechantillonnees apres attente/hash ; expiration sous
+  verrou testee. Lecture JSON bornee a 16 KiB et cinq secondes, capacite liberee
+  apres timeout ; limites Unicode alignees au contrat.
+- npm run check : lint, typage, 1144 tests standards et build passes.
+- npm run test:mysql : 179 passes, 1 ignore (ancien cas symlink fichier Windows).
+  Deux workers concurrents testes avec MariaDB et SMTP local reel simule.
+- npm run test:mobile-contract : 5 parcours passes, dont changement/reconnexion,
+  helpers forgot/reset, queue MariaDB + SMTP loopback, refus replay/access/refresh.
+- npm run test:auth:http : parcours historique valide. npm audit : 0 vulnerabilite
+  signalee. Migration 008 et relance 001-008/seed verifies sur la recette seulement.
+- Aucun fichier mobile ni migration 001-007 modifie ; aucun email externe envoye.
+
+### Reserves et suite
+
+L'ecran forgot reste simule et aucun ecran reset n'existe dans le mobile audite.
+Le runner email est local/loopback, pas un worker production deploye. Destination
+web de confiance, SMTP reel, retention et supervision restent a qualifier. La
+revocation des anciens cookies/broker Laravel n'est pas prouvee par ce lot Next.
+Prochain lot propose : suppression du compte, puis connexions sociales avec
+preuves fournisseurs valides ; ne jamais authentifier les stubs sans preuve.

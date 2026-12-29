@@ -1,40 +1,46 @@
-# Point de reprise - gestion des photos
+# Point de reprise - mots de passe
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : upload multipart, suppression,
-ordre/principale photos, preuve de commit et file de nettoyage persistante.
-PUT /profile, inscription et sessions precedentes sont conserves.
+adapter le backend au mobile existant. Dernier lot : changement/reset du mot de
+passe, preuve a usage unique et queue email chiffree, worker SMTP local.
+Mutations profil/photos, inscription et sessions precedentes sont conservees.
 
-- npm run check : 927 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 167 passes, 1 ignore sur 168 (privilege symlink fichier
+- npm run check : 1144 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 179 passes, 1 ignore sur 180 (privilege symlink fichier
   Windows absent). Les tests de jonctions de repertoire passent.
 - npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 4 tests avec services mobiles existants,
+- npm run test:mobile-contract : 5 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
   medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
   preferences et localisation relus en SQL et apres redemarrage du serveur.
-  Nouveau : uploadPhoto/deletePhoto sur vrai HTTP multipart, adaptateur natif
+  UploadPhoto/deletePhoto sur vrai HTTP multipart, adaptateur natif
   FormData explicite dans Node, JPEG/miniatures, main/reorder, SQL et URL 404.
-- Migration 007 appliquee a la recette ; 001-007 et seed public relances :
-  checksums identiques, rien rejoue. 001-006 non modifiees.
+  Nouveau : payload de changement, helpers forgot/reset, queue MariaDB/SMTP
+  loopback, reconnexion et refus des anciennes preuves/sessions. L'ecran forgot
+  reste simule et le reset UI absent, sans execution Expo.
+- Migration 008 appliquee a la recette ; 001-008 et seed public relances :
+  checksums identiques, rien rejoue. 001-007 non modifiees.
 - Relecture : READ COMMITTED pour PUT seul evite l'ancien snapshot apres attente
   d'authentification ; tests avec barriere sur reponses/pivots, meme pour {}.
 - Relecture photos : equite des reprises apres echec, protection des repertoires
   contre liens/jonctions et enveloppes d'erreur corrigees. Build final sans alerte
-  de tracing de tout le workspace. Pas de nouveaux paquets runtime installes.
+  de tracing de tout le workspace. Ce lot photos n'avait pas ajoute de paquet runtime.
+- Lot mots de passe : Nodemailer et tsx verrouilles. npm audit sans vulnerabilite
+  signalee, pas un audit exhaustif. Horloges apres attente, queue indisponible
+  pour tous comptes et lectures JSON bornees en octets/temps verifies.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
 
 ## Estimation backend
 
-**Environ un quart du backend API**, ordre de grandeur fonctionnel, pas un jalon
+**Environ 30 % de la surface API mobile identifiee**, ordre de grandeur, pas un jalon
 de preparation production. Le plan initial compte environ 66 appels mobiles et
 111 routes historiques, avec stubs et doublons : ce ne sont pas des denominateurs
-certifies. Les 18 operations ci-dessous representent approximativement un
-quart de la surface mobile recensee, sans prouver une equivalence route a
+certifies. Les 21 operations ci-dessous representent approximativement un
+tiers de la surface mobile recensee, sans prouver une equivalence route a
 route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
 
 - Quatre referentiels : professions, interets, traits de personnalite, denominations.
@@ -42,9 +48,10 @@ route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
 - Trois operations de challenge : send, resend et verify-phone.
 - Lecture et modification du profil propre : GET et PUT /profile.
 - Quatre mutations photos : upload, delete, reorder et set-main.
+- Trois operations mots de passe : changement (deux alias, compte une fois), forgot et reset.
 
 Sante et deux chemins medias exclus de ce comptage. Restent notamment
-profil public/confidentialite, recuperation et changement de mot de passe, comptes sociaux,
+profil public/confidentialite, suppression de compte, comptes sociaux,
 matching/moderation, messagerie/temps reel, notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
@@ -70,6 +77,18 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
   Fournir les secrets via configuration locale ignoree ou gestionnaire de secrets,
   jamais le chat ni Git. Le code OTP n'est jamais expose dans les reponses/logs.
 - welcome_pending ne signifie pas email envoye ; worker a implementer.
+- Les resets email ont un worker distinct de bienvenue. Configuration SMTP,
+  cle de chiffrement et PASSWORD_RESET_URL requises ; API forgot valide la queue,
+  pas un envoi. Runner local/loopback seulement, aucun worker production/cron.
+- Placeholders NULL-user pour inconnus/social-only : jamais valides ni envoyes,
+  supprimes par le worker. Retention des preuves/jobs expires et dead letters
+  a qualifier ; aucune promesse de constant-time ni d'exactly-once SMTP.
+- La destination web du lien reste a construire/valider, l'ecran mobile forgot
+  est simule et aucun reset UI n'existe. Le changement revoque meme la session
+  courante ; les prochains acces exigent une reconnexion, sans deconnexion UI explicite.
+- Avant coexistence/bascule, qualifier invalidation des anciennes sessions/cookies
+  et preuves du broker Laravel ou desactiver le reset PHP historique. Le lot
+  Next ne prouve pas leur revocation. Aucun email externe envoye dans les tests.
 - OTP ne cree ni ne verifie un compte. Le payload final mobile email ne contient
   ni telephone ni recu : aucune liaison implicite par IP/dernier numero.
 - Parite Laravel runtime, appareil mobile, CI distante et deploiement non certifies.
@@ -79,12 +98,13 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
 ## Prochain lot
 
-Reprendre les comptes : changement et recuperation du mot de passe selon les
-appels effectifs du mobile, chemin profile/change-password notamment. Caracteriser
-les contrats et la transition de session avant code ; aucune identite ou preuve
-de reset inventee. Comptes sociaux/suppression seront des sous-lots distincts.
+Reprendre la suppression du compte, apres caracterisation des appels mobiles,
+contraintes de retention et effets sur medias/relations/jobs. Puis connexions
+sociales avec justificatifs fournisseurs verifies ; ne jamais authentifier les
+stubs Google/Apple sans preuve. Les pages reset et leur branchement viendront
+avec le front, sans annoncer le parcours end-user valide avant cela.
 
 Garder user.id et profile.id distincts ; tester acces croises et transactions
-sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-007 deja
+sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-008 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
-exposition publique. Voir profile-photos.md et profile-update.md pour les contrats termines.
+exposition publique. Voir password-recovery.md, profile-photos.md et profile-update.md.

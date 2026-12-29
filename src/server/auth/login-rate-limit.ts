@@ -62,3 +62,15 @@ export function reserveRegistrationAttempt(email: string, now: Date) {
 export function reserveOtpSendAttempt(phone: string, now: Date) {
   return reserveAttempt(phone, now, "otp-send", 20, 1);
 }
+
+export function reservePasswordChangeAttempt(userId: string, now: Date) {
+  return reserveAttempt(userId, now, "password-change", 20, 5);
+}
+
+export function reservePasswordForgotAttempt(email: string, now: Date) {
+  return reserveAttempt(email, now, "password-forgot", 20, 1);
+}
+
+export function reservePasswordResetAttempt(proofId: string, now: Date) {
+  return reserveAttempt(proofId, now, "password-reset", 20, 5);
+}

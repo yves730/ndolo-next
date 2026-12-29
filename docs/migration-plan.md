@@ -336,6 +336,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] PUT profile partiel, preferences/localisation et pivots interets/traits verifies sur SQLite/MariaDB et sources mobiles inchangees.
 - [x] Upload/suppression/ordre/principale photos et file durable de nettoyage verifies sur SQLite/MariaDB et HTTP multipart mobile.
 - [x] Reconciliation locale hors ligne des anciens medias testee sur fixtures isolees, dry-run par defaut.
+- [x] Changement/reset et revocations atomiques Next, queue chiffree et SMTP loopback verifies avec les helpers mobiles inchanges.
+- [ ] Ecrans forgot/reset branches, destination du lien et livraison email/worker production valides ; transition du broker/cookies Laravel qualifiee.
 - [ ] SMS reel, bienvenue asynchrone et reconciliation durable des medias apres crash valides avant production.
 - [ ] Parcours complet sur appareil/Expo et gestion des pannes reseau verifies (aucune modification mobile imposee).
 - [ ] Contrats historiques valides sur environnement isole.

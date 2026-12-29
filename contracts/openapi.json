@@ -206,6 +206,54 @@
           } }
         }
       },
+      "ForgotPasswordInput": {
+        "type": "object", "additionalProperties": false, "required": ["email"],
+        "properties": {
+          "email": { "type": "string", "format": "email", "maxLength": 255, "description": "Trimmed at runtime before email validation and the 255 Unicode code point limit." }
+        }
+      },
+      "NewPassword": {
+        "type": "string", "minLength": 8, "maxLength": 1024,
+        "description": "8 through 1024 Unicode code points, without trimming or normalization. Runtime additionally enforces the creation policy of the password hasher: bcrypt accepts at most 72 UTF-8 bytes; this byte limit is not expressible by maxLength. Policy violations return 422."
+      },
+      "ResetPasswordInput": {
+        "type": "object", "additionalProperties": false, "required": ["token", "password"],
+        "description": "Unknown fields rejected. Optional email is trimmed and validated at runtime and must match the proof-bound current email. Optional confirmation must exactly match password at runtime. The server derives the account from the proof, never from a client-selected account. A nonempty token with invalid proof syntax is a generic 400 InvalidProof, not a schema-format 422.",
+        "properties": {
+          "token": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Any nonempty string up to 200 Unicode code points is accepted as input. Server-issued proofs are pr1.UUIDv4.hex64; syntax/authenticity, account/password/email bindings, expiry and single use are checked at runtime, with identical generic 400 for invalid proofs. Never log or expose this confidential value." },
+          "password": { "$ref": "#/components/schemas/NewPassword" },
+          "email": { "$ref": "#/components/schemas/ForgotPasswordInput/properties/email" },
+          "password_confirmation": { "type": "string", "description": "Optional; if provided must exactly equal password, checked at runtime (422 on mismatch)." }
+        }
+      },
+      "ChangePasswordInput": {
+        "type": "object", "additionalProperties": false, "required": ["current_password"],
+        "description": "Canonical fields are current_password, password and password_confirmation; mobile aliases new_password and new_password_confirmation are accepted. A password and confirmation are required, each under its canonical or alias name. When both names are supplied their values must agree; all alias conflicts and confirmation mismatches are checked at runtime and return 422. Unknown fields are rejected. Passwords are never trimmed or normalized.",
+        "allOf": [
+          { "anyOf": [{ "required": ["password"] }, { "required": ["new_password"] }] },
+          { "anyOf": [{ "required": ["password_confirmation"] }, { "required": ["new_password_confirmation"] }] }
+        ],
+        "properties": {
+          "current_password": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Nonempty, at most 1024 Unicode code points; unchanged input, not subject to the new-password minimum or bcrypt creation byte limit." },
+          "password": { "$ref": "#/components/schemas/NewPassword" },
+          "password_confirmation": { "type": "string", "description": "Required under this name or new_password_confirmation; must exactly match the resolved new password at runtime." },
+          "new_password": { "$ref": "#/components/schemas/NewPassword" },
+          "new_password_confirmation": { "type": "string", "description": "Mobile alias of password_confirmation; equality and conflicts checked at runtime." }
+        }
+      },
+      "PasswordSuccess": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message"],
+        "description": "Message only: no access token, refresh token, session credentials, reset proof or link.",
+        "properties": { "success": { "const": true }, "message": { "type": "string" } }
+      },
+      "PasswordWrongCurrent": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message"],
+        "properties": { "success": { "const": false }, "message": { "type": "string", "description": "French message indicating that the current password is incorrect; no internal details." } }
+      },
+      "PasswordResetInvalidProof": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message"],
+        "properties": { "success": { "const": false }, "message": { "type": "string", "description": "Same generic invalid-proof message for malformed, unknown, expired, replaced, consumed or password/email-unbound proof, including a supplied email that does not match. No account disclosure." } }
+      },
       "RefreshCredential": {
         "type": "string",
         "pattern": "^r1\\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.[0-9a-f]{64}$",
@@ -219,6 +267,54 @@
       }
     },
     "responses": {
+      "PasswordRequestAccepted": {
+        "description": "Identical generic acknowledgement for known local, unknown and social-only accounts. All valid emails exercise the same reset/mail inserts; unknown/social-only addresses create NULL-user, unusable encrypted placeholders that the worker skips and removes without delivery. An eligible account's bound proof and encrypted mail job are committed atomically. This is queue acceptance, not email delivery. No public proof or link, no constant-time guarantee.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordSuccess" } } }
+      },
+      "PasswordChanged": {
+        "description": "Password hash, reset-proof invalidation/consumption and revocations committed atomically, locking the account first. ALL account sessions, access/refresh families and legacy User-model PATs (including the current credential) are revoked; remember_token is cleared. Other accounts/token model types are unaffected. Reauthentication required; no replacement credentials issued.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordSuccess" } } }
+      },
+      "PasswordChangeBadRequest": {
+        "description": "Distinct bodies: malformed JSON/invalid UTF-8 returns only message: Malformed JSON; an incorrect current password returns success:false and a French message. No password change or revocation.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "oneOf": [
+          { "$ref": "#/components/responses/RegistrationBadJson/content/application~1json/schema" },
+          { "$ref": "#/components/schemas/PasswordWrongCurrent" }
+        ] } } }
+      },
+      "PasswordResetBadRequest": {
+        "description": "Distinct bodies: malformed JSON/invalid UTF-8 returns only message: Malformed JSON; InvalidProof returns success:false and the same generic message for all invalid proof cases. No mutation or credentials.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "oneOf": [
+          { "$ref": "#/components/responses/RegistrationBadJson/content/application~1json/schema" },
+          { "$ref": "#/components/schemas/PasswordResetInvalidProof" }
+        ] } } }
+      },
+      "PasswordInvalid": {
+        "description": "Invalid object, unknown fields, missing/invalid fields, conflicting aliases, confirmation mismatch or password hashing policy violation. Safe field-keyed errors; no mutation or credentials. Password request bodies have an absolute five-second read deadline; timeout is a generic 400 Malformed JSON, not 422.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["message", "errors"],
+          "properties": {
+            "message": { "type": "string" },
+            "errors": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+          }
+        } } }
+      },
+      "PasswordRateLimited": {
+        "description": "Shared per-minute quotas, separate by operation: forgot 20 global/1 per email; reset 20 global/5 per proof UUID; both change aliases share 20 global/5 per account. Request/password-processing capacity exhaustion also returns 429. No credentials issued.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "Retry-After": { "description": "Positive integer seconds before retry.", "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["success", "message"],
+          "properties": { "success": { "const": false }, "message": { "type": "string" } }
+        } } }
+      },
       "RegistrationBadJson": {
         "description": "Malformed JSON or invalid UTF-8; no internals exposed.",
         "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
@@ -368,6 +464,76 @@
     }
   },
   "paths": {
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "operationId": "forgotPassword", "summary": "Queue a password recovery request without disclosing accounts",
+        "description": "Public strict JSON only; maximum 16 KiB (16384 bytes), enforced while streaming even without Content-Length. Requires configured SMTP mailer/host/port/sender, TLS, PASSWORD_RESET_ENCRYPTION_KEY (64 hex characters) and trusted PASSWORD_RESET_URL (HTTPS outside test loopback), validated BEFORE handling every email. Missing/invalid configuration or technical failure returns the existing generic 503 for every account, never fake 200. For eligible local accounts, atomically replace the previous proof and queue encrypted delivery without network calls in the transaction. Proof is random pr1.UUIDv4.hex64; only its SHA-256 hash is stored as proof, bound to the account and SHA-256 fingerprints of its current password hash and email. Expires after 60 minutes; the exact expiry instant is invalid. One active proof per account, single use; newer requests invalidate old links. Social-only accounts get no proof. Outbox delivery token is AES-256-GCM encrypted with random nonce and reset_id AAD, never plaintext in storage/logs/public responses, and removed after SMTP acceptance. Worker delivery may retry; queued is not delivered, and SMTP acceptance is not inbox delivery. Configured URL uses #token=... and is never derived from Host, Origin or input. The audited mobile forgot screen is not wired to the API and its reset screen is absent; the trusted link destination remains a delivery prerequisite. No web UI implementation or end-to-end UI claim. All responses private, no-store. See docs/password-recovery.md.",
+        "security": [],
+        "requestBody": { "required": true, "description": "Strict {email}; maximum 16384 bytes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ForgotPasswordInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PasswordRequestAccepted" },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PasswordInvalid" },
+          "429": { "$ref": "#/components/responses/PasswordRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "operationId": "resetPassword", "summary": "Consume a recovery proof and revoke all account sessions",
+        "description": "Public strict JSON only; maximum 16 KiB (16384 bytes), enforced while streaming even without Content-Length. Requires token and password; email and password_confirmation are optional and verified when supplied. Input accepts any nonempty token string up to 200 Unicode code points, not only a pattern-matching pr1 proof. Invalid syntax, unknown/replaced/consumed proof, mismatched current password/email fingerprints or supplied email, and expiry all produce the same generic InvalidProof 400. Server-issued pr1.UUIDv4.hex64 has only its SHA-256 proof hash stored, binds the account/current password hash/current email and expires after 60 minutes, invalid at the exact boundary. No Laravel broker-token fallback. Account is locked first; new hash, single-use proof consumption and all session/access/refresh/legacy User PAT revocations and remember_token clearing commit atomically. Includes the current session if any; reauthentication required, no new credentials or public proof. Mobile reset screen is absent in audited sources; this contract does not implement or claim a web/mobile reset UI. All responses private, no-store. See docs/password-recovery.md.",
+        "security": [],
+        "requestBody": { "required": true, "description": "Strict {token,password,email?,password_confirmation?}; maximum 16384 bytes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResetPasswordInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PasswordChanged" },
+          "400": { "$ref": "#/components/responses/PasswordResetBadRequest" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PasswordInvalid" },
+          "429": { "$ref": "#/components/responses/PasswordRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/profile/change-password": {
+      "post": {
+        "operationId": "changePassword", "summary": "Change the authenticated account password and revoke all sessions",
+        "description": "Active mobile endpoint; Bearer only. Strict JSON only, maximum 16 KiB (16384 bytes), enforced while streaming even without Content-Length. current_password plus canonical password/password_confirmation or mobile new_password/new_password_confirmation; conflicts and equality checked at runtime. New password is 8..1024 Unicode code points and must meet the runtime hasher creation policy (bcrypt maximum 72 UTF-8 bytes). Current password is nonempty, maximum 1024 Unicode code points and never transformed. Wrong current password is 400 with success:false and a French message, distinct from malformed JSON 400; validation is 422. Account locked first; hash update, reset-proof invalidation, all session/access/refresh families and legacy User PAT revocations (including the current credential) and remember_token clearing are atomic. Reauthentication required, no replacement credentials. Mobile does not explicitly sign out after change; next protected access/refresh is refused. Alias /api/v1/auth/change-password shares behavior and quotas. No auth DTO changes or UI implementation claim. All responses private, no-store. See docs/password-recovery.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": { "required": true, "description": "Strict password-change object; maximum 16384 bytes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChangePasswordInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PasswordChanged" },
+          "400": { "$ref": "#/components/responses/PasswordChangeBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PasswordInvalid" },
+          "429": { "$ref": "#/components/responses/PasswordRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "operationId": "changePasswordAlias", "summary": "Alias of the authenticated profile password-change endpoint",
+        "description": "Exact behavior and shared quotas of POST /api/v1/profile/change-password. Bearer required; strict JSON bounded to 16 KiB (16384 bytes) while streaming even without Content-Length. Canonical/mobile aliases are conflict-checked at runtime. Atomically changes the password, invalidates reset proofs, revokes ALL account sessions/access/refresh credentials and legacy User PATs including the current credential, and clears remember_token. Reauthentication required; no replacement credentials or auth DTO changes. All responses private, no-store. See docs/password-recovery.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": { "$ref": "#/paths/~1api~1v1~1profile~1change-password/post/requestBody" },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PasswordChanged" },
+          "400": { "$ref": "#/components/responses/PasswordChangeBadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PasswordInvalid" },
+          "429": { "$ref": "#/components/responses/PasswordRateLimited" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/auth/register": {
       "post": {
         "operationId": "registerAccount", "summary": "Create an unverified account and profile with managed session credentials",

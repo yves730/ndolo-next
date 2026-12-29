@@ -32,6 +32,8 @@ La [modification du profil](docs/profile-update.md) persiste les champs partiels
 preferences, libelle localisation, interets et traits via PUT /profile.
 La [gestion des photos](docs/profile-photos.md) ajoute upload multipart,
 suppression, ordre/principale et file persistante de nettoyage apres commit.
+Le [lot mots de passe](docs/password-recovery.md) ajoute changement, demande
+de recuperation et reset a usage unique, avec queue email chiffree et worker SMTP.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -49,6 +51,9 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
   personalityTraits coherents entre GET/PUT, sans elargir les DTO d'authentification.
 - `POST /api/v1/profile/photos`, `DELETE /api/v1/profile/photos/{id}`,
   `PUT /api/v1/profile/photos/reorder` et `PUT /api/v1/profile/photos/{id}/set-main`.
+- `POST /api/v1/profile/change-password` et alias `/api/v1/auth/change-password`.
+- `POST /api/v1/auth/forgot-password` accepte une demande en queue ;
+  `POST /api/v1/auth/reset-password` consomme une preuve, sans creer de session.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -107,9 +112,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres mutations photos : 927 tests standards et 167 tests
+Verification locale apres mots de passe : 1144 tests standards et 179 tests
 MariaDB reussis (1 cas symlink fichier ignore faute de privilege Windows), lint,
-typage et build valides. Les quatre tests optionnels des sources
+typage et build valides. Les cinq tests optionnels des sources
 mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -156,6 +161,16 @@ preferences et localisation, refus 422, relecture SQL et persistance apres redem
 Le quatrieme execute uploadPhoto/deletePhoto sur du vrai HTTP multipart :
 adaptateur FormData natif {uri,name,type} explicite dans Node, stockage reel,
 JPEGs/miniatures, ordre/principale et suppression. Pas d'execution UI Expo.
+Le cinquieme utilise le payload de changement et les helpers forgot/reset,
+revoque les anciens acces/refreshs, traite la queue via SMTP loopback puis
+reconnecte le compte avec le nouveau mot de passe. L'ecran forgot du mobile
+reste simule et l'ecran reset absent : ce n'est pas une recette utilisateur.
+
+`npm run mail:password-resets -- --help` documente le runner email local explicite.
+Il exige recette + SMTP loopback et refuse la production ; aucun cron/livraison
+externe n'est active. La configuration reelle, la page cible, la retention et la
+transition des anciens tokens/cookies Laravel restent a qualifier. Une demande
+en queue n'est pas une preuve de livraison email. Voir password-recovery.md.
 
 `npm run media:reconcile` fournit un inventaire dry-run local des anciens medias
 non references. Aucune suppression sans `--apply --offline-confirmed`, apres arret
