@@ -1,27 +1,31 @@
-# Point de reprise - mots de passe
+# Point de reprise - suppression du compte
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : changement/reset du mot de
-passe, preuve a usage unique et queue email chiffree, worker SMTP local.
-Mutations profil/photos, inscription et sessions precedentes sont conservees.
+adapter le backend au mobile existant. Dernier lot : suppression du compte sur
+graphe local connu, desactivee par defaut et bloquee en production. Contrat web
+historique {password}, aucune UI suppression mobile ajoutee. Les lots precedents
+restent valides.
 
-- npm run check : 1144 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 179 passes, 1 ignore sur 180 (privilege symlink fichier
+- npm run check : 1377 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 191 passes, 1 ignore sur 192 (privilege symlink fichier
   Windows absent). Les tests de jonctions de repertoire passent.
 - npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 5 tests avec services mobiles existants,
+- npm run test:mobile-contract : 6 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
   medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
   preferences et localisation relus en SQL et apres redemarrage du serveur.
   UploadPhoto/deletePhoto sur vrai HTTP multipart, adaptateur natif
   FormData explicite dans Node, JPEG/miniatures, main/reorder, SQL et URL 404.
-  Nouveau : payload de changement, helpers forgot/reset, queue MariaDB/SMTP
+  Payload de changement, helpers forgot/reset, queue MariaDB/SMTP
   loopback, reconnexion et refus des anciennes preuves/sessions. L'ecran forgot
   reste simule et le reset UI absent, sans execution Expo.
-- Migration 008 appliquee a la recette ; 001-008 et seed public relances :
-  checksums identiques, rien rejoue. 001-007 non modifiees.
+  Nouveau : payload web de suppression, SQL/jobs/photos verifies, anciens acces,
+  refresh et preuve reset refuses, credentials mobiles effaces et autre compte
+  toujours utilisable apres restart. Ce n'est pas une recette d'ecran suppression.
+- Migration 009 appliquee a la recette ; 001-009 et seed public relances :
+  checksums identiques, rien rejoue. 001-008 non modifiees.
 - Relecture : READ COMMITTED pour PUT seul evite l'ancien snapshot apres attente
   d'authentification ; tests avec barriere sur reponses/pivots, meme pour {}.
 - Relecture photos : equite des reprises apres echec, protection des repertoires
@@ -30,6 +34,8 @@ Mutations profil/photos, inscription et sessions precedentes sont conservees.
 - Lot mots de passe : Nodemailer et tsx verrouilles. npm audit sans vulnerabilite
   signalee, pas un audit exhaustif. Horloges apres attente, queue indisponible
   pour tous comptes et lectures JSON bornees en octets/temps verifies.
+- Relecture suppression : FK entrantes inter-schema et metadata visible, colonnes
+  des catalogues et budgets email partages verifies. Pilote local seulement.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
@@ -39,7 +45,7 @@ base de production ou donnee historique utilisee ; aucune execution UI Expo.
 **Environ 30 % de la surface API mobile identifiee**, ordre de grandeur, pas un jalon
 de preparation production. Le plan initial compte environ 66 appels mobiles et
 111 routes historiques, avec stubs et doublons : ce ne sont pas des denominateurs
-certifies. Les 21 operations ci-dessous representent approximativement un
+certifies. Les 22 operations ci-dessous representent approximativement un
 tiers de la surface mobile recensee, sans prouver une equivalence route a
 route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
 
@@ -49,9 +55,10 @@ route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
 - Lecture et modification du profil propre : GET et PUT /profile.
 - Quatre mutations photos : upload, delete, reorder et set-main.
 - Trois operations mots de passe : changement (deux alias, compte une fois), forgot et reset.
+- Suppression du compte : pilote local au format web, pas un appel mobile actif.
 
 Sante et deux chemins medias exclus de ce comptage. Restent notamment
-profil public/confidentialite, suppression de compte, comptes sociaux,
+profil public/confidentialite, extension de suppression aux domaines futurs, comptes sociaux,
 matching/moderation, messagerie/temps reel, notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
@@ -95,16 +102,31 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 - Le reducer mobile peut conserver une ancienne image avatar apres suppression
   avant le prochain GET. La collection serveur est correcte ; pas de redirection
   d'URL supprimee vers une autre photo pour masquer ce defaut client.
+- Suppression compte off par defaut (ACCOUNT_DELETION_ENABLED), aucune activation
+  production. Garde exacte de toutes les tables/colonnes/FK, incluant references
+  entrantes d'autres schemas ; schemas inconnus et medias legacy refuses.
+- Pilote MySQL requiert metadata pleinement visible et FK actives. Ne pas accorder
+  de droits globaux SELECT/TRIGGER en production pour contourner cette garde.
+  DDL de confiance sans modification concurrente jusqu'au commit obligatoire.
+- Effacement physique des fichiers apres commit via queue, marqueur UUID/date
+  sans identifiant compte en cas d'acquittement incertain. Catalogues et lieux
+  partages, OTP anonymes, placeholders non attribues et compteurs email conserves.
+- Retention financiere/moderation/messages partages, annulation des abonnements
+  externes et ancien Laravel restent a qualifier avant extension/activation.
 
 ## Prochain lot
 
-Reprendre la suppression du compte, apres caracterisation des appels mobiles,
-contraintes de retention et effets sur medias/relations/jobs. Puis connexions
-sociales avec justificatifs fournisseurs verifies ; ne jamais authentifier les
-stubs Google/Apple sans preuve. Les pages reset et leur branchement viendront
-avec le front, sans annoncer le parcours end-user valide avant cela.
+La page web de reset seule est consignee dans reste-a-faire-hors-existant.md,
+a construire avec le front ; aucun autre manque n'est ajoute a cette liste.
+
+Reprendre les connexions sociales avec justificatifs fournisseurs verifies ;
+ne jamais authentifier les stubs Google/Apple sans preuve. Aucun nouveau manque
+n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure,
+a traiter avec le front sans annoncer un parcours utilisateur deja valide.
+Toute extension de domaine devra mettre a jour la suppression et ses politiques,
+pas simplement contourner la garde du graphe.
 
 Garder user.id et profile.id distincts ; tester acces croises et transactions
-sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-008 deja
+sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-009 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
-exposition publique. Voir password-recovery.md, profile-photos.md et profile-update.md.
+exposition publique. Voir account-deletion.md, password-recovery.md et profile-photos.md.

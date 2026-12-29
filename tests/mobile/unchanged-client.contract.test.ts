@@ -319,3 +319,50 @@ it("changes password and resets via the unchanged helpers after real queued SMTP
   expect(proofs).toEqual([]);
   await service.logout();
 });
+
+it("deletes with the historical web payload and revokes credentials used by the unchanged mobile", async () => {
+  const password = "Synthetic-Delete-Account!";
+  const email = "mobile-deletion@example.invalid";
+  const image = await sharp({ create: { width: 600, height: 500, channels: 3, background: "#42768d" } }).png().toBuffer();
+  const account = await service.register({ email, password, password_confirmation: password,
+    first_name: "Deletion", last_name: "Fixture", gender: "female", date_of_birth: "1994-06-15",
+    interests: [8], photos: [{ data: image.toString("base64"), is_main: true }] });
+  const profile = await profileService.getProfile();
+  expect(profile.id).toBe(account.profile.id);
+  await service.forgotPassword(email);
+  const [queued] = await fixture.admin.execute(`SELECT m.reset_id,m.encrypted_token FROM auth_password_mail m
+    JOIN auth_password_resets r ON r.id=m.reset_id WHERE r.user_id=?`, [account.user.id]);
+  const row = (queued as { reset_id: string; encrypted_token: string }[])[0];
+  const { openPasswordResetToken } = await import("../../src/server/auth/password-mail");
+  const resetToken = openPasswordResetToken(row.encrypted_token, row.reset_id);
+  const sentBefore = smtp.messages.length;
+  // The existing mobile has no deletion helper/UI. This request reproduces the historical web payload only.
+  const deleted = await axios.delete(`${fixture.base}/api/v1/auth/delete-account`, {
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` }, data: { password },
+  });
+  expect(deleted.status).toBe(200);
+  expect(deleted.headers["cache-control"]).toBe("private, no-store");
+  expect(deleted.data).toEqual({ success: true, message: "Compte supprim\u00e9 avec succ\u00e8s." });
+  const [users] = await fixture.admin.execute("SELECT id FROM users WHERE id=?", [account.user.id]);
+  const [profiles] = await fixture.admin.execute("SELECT id FROM profiles WHERE user_id=?", [account.user.id]);
+  const [mail] = await fixture.admin.execute("SELECT reset_id FROM auth_password_mail WHERE reset_id=?", [row.reset_id]);
+  expect(users).toEqual([]);
+  expect(profiles).toEqual([]);
+  expect(mail).toEqual([]);
+  expect(smtp.messages).toHaveLength(sentBefore);
+  for (const url of [profile.photos[0].url, profile.photos[0].thumbnailUrl!]) {
+    await expect(axios.get(url)).rejects.toMatchObject({ response: { status: 404 } });
+  }
+  await expect(axios.post(`${fixture.base}/api/v1/auth/reset-password`, { token: resetToken, password: "Synthetic-Deleted-Reset!" })).rejects.toMatchObject({ response: { status: 400 } });
+  await expect(profileService.getProfile()).rejects.toMatchObject({ response: { status: 401 } });
+  expect(await client.tokenManager.getToken()).toBeNull();
+  expect(await client.tokenManager.getRefreshToken()).toBeNull();
+  await fixture.restart();
+  await expect(axios.post(`${fixture.base}/api/v1/auth/refresh`, { refreshToken: account.refreshToken })).rejects.toMatchObject({ response: { status: 401 } });
+  await expect(axios.delete(`${fixture.base}/api/v1/auth/delete-account`, {
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.token}` }, data: { password },
+  })).rejects.toMatchObject({ response: { status: 401 } });
+  await service.login({ email: fixture.email, password: fixture.password });
+  expect((await profileService.getProfile()).id).toBe(801);
+  await service.logout();
+});

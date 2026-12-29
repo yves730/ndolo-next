@@ -1,0 +1,5 @@
+{
+  "schema": [
+    "CREATE TABLE auth_account_deletions (id TEXT COLLATE BINARY NOT NULL PRIMARY KEY, created_at TEXT NOT NULL)"
+  ]
+}

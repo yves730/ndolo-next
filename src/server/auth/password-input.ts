@@ -10,9 +10,11 @@ const email = z.string().trim().email().max(255);
 const changeSchema = z.strictObject({ current_password: z.string().refine((value) => points(value) >= 1 && points(value) <= 1024, "Current password is required and bounded."), password, password_confirmation: z.string() });
 const forgotSchema = z.strictObject({ email });
 const resetSchema = z.strictObject({ token: z.string().refine((value) => points(value) >= 1 && points(value) <= 200, "Token must contain 1 to 200 characters."), password, email: email.optional(), password_confirmation: z.string().optional() });
+const deletionSchema = z.strictObject({ password: z.string().refine((value) => points(value) >= 1 && points(value) <= 1024, "Current password is required and bounded.") });
 export type ChangePasswordInput = z.infer<typeof changeSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotSchema>;
 export type ResetPasswordInput = z.infer<typeof resetSchema>;
+export type AccountDeletionInput = z.infer<typeof deletionSchema>;
 
 export function invalidPasswordField(field: string, message: string): never {
   throw new PasswordInputError(422, { message: "Les donn\u00e9es fournies sont invalides.", errors: { [field]: [message] } });
@@ -90,4 +92,8 @@ export async function parseForgotPasswordInput(request: Request): Promise<Forgot
 
 export async function parseResetPasswordInput(request: Request): Promise<ResetPasswordInput> {
   return validate(resetSchema, await jsonBody(request));
+}
+
+export async function parseAccountDeletionInput(request: Request): Promise<AccountDeletionInput> {
+  return validate(deletionSchema, await jsonBody(request));
 }

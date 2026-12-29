@@ -10,6 +10,7 @@ import migration005 from "../../migrations/mysql/005-registration-otp.json";
 import migration006 from "../../migrations/mysql/006-profile-personality-traits.json";
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
+import migration009 from "../../migrations/mysql/009-account-deletion.json";
 import publicFixture from "../fixtures/public-references.json";
 import authMeFixture from "../fixtures/auth-me.json";
 import { sessionEmail, sessionPassword, sessionHash, sessionNow } from "../support/session-fixture";
@@ -59,7 +60,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008]) await admin.query(statement);
+  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -78,7 +79,7 @@ beforeEach(async () => {
   vi.stubEnv("SANCTUM_TOKEN_PREFIX", undefined);
   vi.stubEnv("AUTH_ACCESS_TTL_SECONDS", undefined);
   vi.stubEnv("AUTH_REFRESH_TTL_SECONDS", undefined);
-  for (const table of ["auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
+  for (const table of ["auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
     await admin!.query(`DELETE FROM \`${table}\``);
   }
   await admin!.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");

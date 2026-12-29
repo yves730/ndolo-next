@@ -7,13 +7,17 @@ export class LoginRateLimitError extends Error {
   constructor(public retryAfter: number) { super("Login attempt limit exceeded"); }
 }
 
+export function authSubjectBucket(scope: string, subject: string): string {
+  return createHash("sha256").update(`${scope}:account:v1:${subject.toLowerCase()}`).digest("hex");
+}
+
 async function reserveAttempt(subject: string, now: Date, scope: string, globalLimit: number, subjectLimit: number): Promise<void> {
   const time = sqlAuthTime(now);
   const nowMs = now.getTime();
   const windowMs = 60_000;
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
   const globalKey = hash(`${scope}:global:v1`);
-  const accountKey = hash(`${scope}:account:v1:${subject.toLowerCase()}`);
+  const accountKey = authSubjectBucket(scope, subject);
   const retryAfter = await withWriteDatabase(async (database) => {
     const plans: { key: string; attempts: number; start: string }[] = [];
     const save = async () => {
@@ -73,4 +77,8 @@ export function reservePasswordForgotAttempt(email: string, now: Date) {
 
 export function reservePasswordResetAttempt(proofId: string, now: Date) {
   return reserveAttempt(proofId, now, "password-reset", 20, 5);
+}
+
+export function reserveAccountDeletionAttempt(userId: string, now: Date) {
+  return reserveAttempt(userId, now, "account-delete", 20, 5);
 }

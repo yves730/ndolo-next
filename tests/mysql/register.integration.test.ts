@@ -15,6 +15,7 @@ import migration005 from "../../migrations/mysql/005-registration-otp.json";
 import migration006 from "../../migrations/mysql/006-profile-personality-traits.json";
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
+import migration009 from "../../migrations/mysql/009-account-deletion.json";
 import publicFixture from "../fixtures/public-references.json";
 import authMeFixture from "../fixtures/auth-me.json";
 import schema from "../../contracts/auth-me-response.schema.json";
@@ -37,7 +38,7 @@ const uploadRoot = resolve(process.cwd(), "var", "uploads");
 const uuidPhoto = /^profile-photos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:-thumb)?\.jpg$/;
 const ownedPaths = new Set<string>();
 const preparations: Awaited<ReturnType<typeof media.prepareRegistrationPhotos>>[] = [];
-const tables = ["auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_registration_operations", "auth_phone_challenges", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"];
+const tables = ["auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_registration_operations", "auth_phone_challenges", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"];
 let admin: Connection | undefined;
 let created = false;
 let jpeg: string;
@@ -75,7 +76,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008]) await admin.query(sql);
+  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009]) await admin.query(sql);
   jpeg = (await sharp({ create: { width: 600, height: 600, channels: 3, background: "#2468ac" } }).jpeg().toBuffer()).toString("base64");
 });
 afterAll(async () => {

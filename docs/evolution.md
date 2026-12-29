@@ -436,3 +436,42 @@ web de confiance, SMTP reel, retention et supervision restent a qualifier. La
 revocation des anciens cookies/broker Laravel n'est pas prouvee par ce lot Next.
 Prochain lot propose : suppression du compte, puis connexions sociales avec
 preuves fournisseurs valides ; ne jamais authentifier les stubs sans preuve.
+
+## Complement demande hors existant
+
+Seule la page web de reset accessible depuis l'email est ajoutee a
+[reste-a-faire-hors-existant.md](reste-a-faire-hors-existant.md), pour le lot front.
+Aucun inventaire des autres fonctionnalites absentes n'est ajoute a cette liste.
+
+## Lot valide localement : suppression du compte
+
+- [x] Contrat web historique et risques de cascades releves ; voir account-deletion.md.
+- [x] Activation/garde de schema et suppression du graphe connu implementees.
+- [x] Medias apres commit, revocations, rollback et concurrence verifies.
+- [x] Relecture et suivi final termines ; lot pret a publier.
+
+### Resultats verifies
+
+- DELETE /auth/delete-account reprend {password} du web historique, Bearer propre,
+  password local courant, aucun motif/confirmation invente ni cible dans le corps.
+- Effacement atomique compte/profils meme soft-delete/pivots/photos/auth/proofs/jobs
+  dans le graphe connu, marqueur UUID sans identifiant compte pour commit incertain,
+  fichiers enfiles avant commit puis nettoyes apres. Partages/catalogues preserves.
+- Default off ACCOUNT_DELETION_ENABLED ; inconnus schemas/tables/colonnes/FK/triggers
+  et legacy medias refuses. FK entrantes inter-schema detectees. Visibilite des
+  metadonnees + FK actives requises ; ne pas elever les privileges production.
+- Compteurs par user/proof exclusifs retires, tous budgets email/globaux conserves
+  car les sujets normalises peuvent etre partages ou demandes en cours.
+- npm run check : lint, typage, 1377 tests standards et build reussis.
+- npm run test:mysql : 191 passes, 1 ignore (ancien symlink fichier Windows).
+- npm run test:mobile-contract : 6 parcours passent ; payload web puis verification
+  SQL/medias/jobs, credentials mobiles refuses/effaces, restart et autre compte valide.
+- npm run test:auth:http : parcours historique valide. 009 appliquee a la recette,
+  relance 001-009 et seed identiques. Migrations 001-008 et mobile inchanges.
+- Relecture independante et corrections sur les cascades entrantes, colonnes des
+  tables preservees, visibilite et compteurs partages ; aucun compte reel efface.
+
+La suppression reste un pilote local garde, pas un effacement production complet.
+Le prochain lot reste les connexions sociales avec des justificatifs verifiables ;
+aucune authentification des stubs sans preuve. La page reset seule reste dans
+le reste a faire hors existant pour le front, sans autre ajout a cette liste.

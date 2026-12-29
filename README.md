@@ -7,6 +7,8 @@ le mobile existant, puis migration des vues et de l'administration.
 Le plan de reference est dans [docs/migration-plan.md](docs/migration-plan.md).
 Le [suivi d'evolution](docs/evolution.md) distingue les travaux en cours des
 jalons effectivement verifies.
+Le [reste a faire hors existant](docs/reste-a-faire-hors-existant.md) contient
+uniquement la page web de reset demandee, sans inventaire d'autres ajouts.
 
 La [matrice de compatibilite](docs/api-compatibility.md) recoupe les contrats
 Laravel/mobile. Le [pilote professions](docs/professions-pilot.md) dispose d'un
@@ -34,6 +36,8 @@ La [gestion des photos](docs/profile-photos.md) ajoute upload multipart,
 suppression, ordre/principale et file persistante de nettoyage apres commit.
 Le [lot mots de passe](docs/password-recovery.md) ajoute changement, demande
 de recuperation et reset a usage unique, avec queue email chiffree et worker SMTP.
+La [suppression du compte](docs/account-deletion.md) traite le graphe local deja
+migre et les medias apres commit ; desactivee par defaut et bloquee en production.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -54,6 +58,8 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
 - `POST /api/v1/profile/change-password` et alias `/api/v1/auth/change-password`.
 - `POST /api/v1/auth/forgot-password` accepte une demande en queue ;
   `POST /api/v1/auth/reset-password` consomme une preuve, sans creer de session.
+- `DELETE /api/v1/auth/delete-account` avec {password}, pilote local explicite
+  ACCOUNT_DELETION_ENABLED=true et garde du schema connu (pas de cascade inconnue).
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -112,9 +118,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres mots de passe : 1144 tests standards et 179 tests
+Verification locale apres suppression : 1377 tests standards et 191 tests
 MariaDB reussis (1 cas symlink fichier ignore faute de privilege Windows), lint,
-typage et build valides. Les cinq tests optionnels des sources
+typage et build valides. Les six tests optionnels des sources
 mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -165,6 +171,10 @@ Le cinquieme utilise le payload de changement et les helpers forgot/reset,
 revoque les anciens acces/refreshs, traite la queue via SMTP loopback puis
 reconnecte le compte avec le nouveau mot de passe. L'ecran forgot du mobile
 reste simule et l'ecran reset absent : ce n'est pas une recette utilisateur.
+Le sixieme reprend le payload web de suppression, controle SQL/medias/jobs et
+le refus des credentials par le client existant apres redemarrage. Aucun ecran
+suppression mobile n'est ajoute. Toute activation de production est bloquee :
+graphes futurs, retention/billing et anciennes sessions doivent etre qualifies.
 
 `npm run mail:password-resets -- --help` documente le runner email local explicite.
 Il exige recette + SMTP loopback et refuse la production ; aucun cron/livraison

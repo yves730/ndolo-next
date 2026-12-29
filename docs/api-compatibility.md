@@ -176,4 +176,12 @@ avec helpers existants et SMTP loopback ; ecran forgot simule/reset absent reste
 non branches, aucun mail externe valide. Voir password-recovery.md pour les
 limites SMTP, deploiement du worker et coexistence avec le broker/cookies Laravel.
 
+Suppression : DELETE /auth/delete-account reprend le payload web {password},
+avec Bearer et reauthentification, sans cible ni confirmation inventees. Pilote
+local off par defaut, graphe strict connu, medias apres commit et revocation
+prouves en HTTP/SQL. Une dependance ou colonne inconnue refuse l'effacement ;
+pas de politique financiere ou de legal hold improvisee. Pas d'appel suppression
+dans le mobile audite ; le test emploie ses services pour verifier les refus
+apres suppression, pas un ecran absent. Voir account-deletion.md.
+
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

@@ -241,6 +241,13 @@
           "new_password_confirmation": { "type": "string", "description": "Mobile alias of password_confirmation; equality and conflicts checked at runtime." }
         }
       },
+      "DeleteAccountInput": {
+        "type": "object", "additionalProperties": false, "required": ["password"],
+        "description": "Exact historical web request: password only. No reason, confirmation or client-selected identity is accepted. Password is never trimmed or normalized and is not subject to new-password creation policy.",
+        "properties": {
+          "password": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "Current local password, nonempty and at most 1024 Unicode code points, passed unchanged to verification." }
+        }
+      },
       "PasswordSuccess": {
         "type": "object", "additionalProperties": false, "required": ["success", "message"],
         "description": "Message only: no access token, refresh token, session credentials, reset proof or link.",
@@ -464,6 +471,56 @@
     }
   },
   "paths": {
+    "/api/v1/auth/delete-account": {
+      "delete": {
+        "operationId": "deleteAccount", "summary": "Delete the authenticated account within the gated local pilot",
+        "description": "Bearer only; target derived exclusively from the authenticated credential. Requires the current local password; wrong password and social-only accounts return the same 422. Strict JSON {password} only, maximum 16 KiB (16384 bytes), bounded while streaming even without Content-Length, with an absolute five-second body-read deadline (not a sliding inactivity timeout); timeout returns 400 Malformed JSON. No reason or confirmation field is required or accepted. The historical web request supplies exactly password; no deletion call or UI exists in the audited mobile sources and no web/mobile UI implementation or end-to-end parity is claimed. Disabled by default: ACCOUNT_DELETION_ENABLED=true is necessary but insufficient. Outside NODE_ENV=production, only loopback MySQL recipe/test databases or recognized development SQLite with a known supported graph are admitted. With NODE_ENV=production, only the isolated loopback MySQL ndolo_next_http_temp fixture is allowed; recipe/test databases and SQLite are blocked. The guard checks the full column graph, including catalogs and bookkeeping, as well as tables, foreign keys and triggers, and rejects incoming cross-schema foreign keys. The local MySQL pilot requires direct global SELECT/TRIGGER metadata visibility and foreign_key_checks=1; missing visibility or disabled foreign-key checks fail closed. Do not grant these privileges in production as a workaround. Flag off, unknown schema/graph, unsupported or legacy media paths and technical failures return generic 503 without internal details. Financial, subscription, moderation, legal-hold, shared-message and other unknown domains fail closed; no invented retention policy, external subscription cancellation or destructive cascade. This default-off local pilot is NOT production-erasure-ready or production-complete erasure. Verify password before the transaction, lock the account first, then revalidate the Bearer with a fresh clock and the current password hash; invalid/expired/revoked Bearer remains 401 even after lock wait. MySQL uses READ COMMITTED. On commit, delete the user and every owned profile including soft-deleted profiles, their interest/trait pivots and photo metadata by actual IDs. Remove owned sessions, refresh families/links, User-model PATs only, account-bound reset proofs/mail jobs and welcome/photo-operation markers. For counter budgets, remove ONLY exclusively owned user/proof buckets; preserve ALL email-subject counter budgets, including normalized, shared and in-flight budgets. Global and peer counter budgets, other accounts and other token model types remain untouched. Shared catalogs and locations remain unchanged; only account associations are removed. Never infer ownership of anonymous OTPs or NULL-user reset/mail placeholders. Queue supported local UUID photo originals/thumbnails in profile_photo_cleanup transactionally, with physical deletion only after commit and retry on failure. Insert an auth_account_deletions commit marker containing only UUID/created_at, no account ID, email, hash or identity; it is not returned. Resolve uncertain commit by a current locked marker read; absence or an unreadable marker must not trigger physical cleanup or fabricated success. Retrying the old Bearer after committed deletion returns 401, never a repeat anonymous 200. Already-claimed SMTP delivery may still send a now-useless reset link. Success does not erase device copies, backups, CDN copies or third-party services; legacy Laravel cookies/broker/jobs and unsupported media are outside this pilot. All responses private, no-store. See docs/account-deletion.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": {
+          "required": true,
+          "description": "Strict {password}; application/json (parameters allowed), maximum 16384 bytes and absolute five-second body-read deadline. Unknown fields, missing/empty/oversized/non-string password or a non-object JSON value return validation 422.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeleteAccountInput" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Account removal committed, or commit confirmed by its identity-free UUID marker. Message only, no identity, data, tokens, credentials or marker. Physical photo cleanup occurs after commit and may retry; not a guarantee of production-complete erasure.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "allOf": [
+                { "$ref": "#/components/schemas/PasswordSuccess" },
+                { "properties": { "message": { "const": "Compte supprim\u00e9 avec succ\u00e8s." } } }
+              ]
+            } } }
+          },
+          "400": {
+            "$ref": "#/components/responses/RegistrationBadJson",
+            "description": "Malformed JSON, invalid UTF-8 or absolute five-second body-read deadline exceeded; same generic Malformed JSON body."
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": {
+            "description": "Wrong current password or social-only account: identical success:false/message response. Invalid object, unknown fields or invalid password input: message/errors validation response. No deletion or revocation.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "oneOf": [
+              { "allOf": [
+                { "$ref": "#/components/schemas/PasswordWrongCurrent" },
+                { "properties": { "message": { "const": "Le mot de passe est incorrect." } } }
+              ] },
+              { "$ref": "#/components/responses/PasswordInvalid/content/application~1json/schema" }
+            ] } } }
+          },
+          "429": {
+            "$ref": "#/components/responses/PasswordRateLimited",
+            "description": "Account-deletion quota or request/password-processing capacity exhausted. Retry-After is a positive integer number of seconds. No credentials issued."
+          },
+          "503": {
+            "$ref": "#/components/responses/ReferenceUnavailable",
+            "description": "Same generic service-unavailable response for disabled feature, non-local/non-recipe database, unknown or unsupported schema graph/domain, unsupported media paths or technical failure. No schema, media path, account or infrastructure details disclosed; never fabricated success."
+          }
+        }
+      }
+    },
     "/api/v1/auth/forgot-password": {
       "post": {
         "operationId": "forgotPassword", "summary": "Queue a password recovery request without disclosing accounts",
