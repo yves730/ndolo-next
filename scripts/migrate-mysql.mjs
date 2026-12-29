@@ -6,7 +6,7 @@ import { mysqlConfig } from "./mysql-config.mjs";
 
 const { loadEnvConfig } = nextEnv;
 const lockName = "ndolo_next_recipe:pilot-v1";
-const migrationNames = ["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions", "005-registration-otp", "006-profile-personality-traits"];
+const migrationNames = ["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions", "005-registration-otp", "006-profile-personality-traits", "007-profile-photos"];
 class RecipeError extends Error {}
 
 async function main() {
@@ -80,7 +80,7 @@ async function main() {
     for (const migration of migrations.slice(records.length)) {
       current = migration;
       completed = 0;
-      if (migration.name === "002-auth-me" || migration.name === "003-login-attempts" || migration.name === "004-mobile-refresh-sessions" || migration.name === "005-registration-otp" || migration.name === "006-profile-personality-traits") {
+      if (migration.name === "002-auth-me" || migration.name === "003-login-attempts" || migration.name === "004-mobile-refresh-sessions" || migration.name === "005-registration-otp" || migration.name === "006-profile-personality-traits" || migration.name === "007-profile-photos") {
         const expected = ["ndolo_migrations", ...migrations.slice(0, migrations.indexOf(migration)).flatMap(({ statements }) =>
           statements.flatMap((sql) => {
             const match = /^CREATE TABLE ([a-z_]+) /.exec(sql);

@@ -1,8 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import sharp from "sharp";
 import { withReadDatabase } from "./database";
 
@@ -22,7 +22,9 @@ export class RegistrationPhotoCapacityError extends Error {
   }
 }
 
-const uploadRoot = resolve(process.cwd(), "var", "uploads");
+// Runtime-volume checks must not cause the build tracer to bundle the working directory.
+const trustedRoot = resolve(/* turbopackIgnore: true */ process.cwd());
+const uploadRoot = join(trustedRoot, "var", "uploads");
 const finalRoot = join(uploadRoot, "profile-photos");
 const maxInputBytes = 5 * 1024 * 1024;
 const maxOutputBytes = 16 * 1024 * 1024;
@@ -31,6 +33,29 @@ let preparations = 0;
 
 function unavailable() {
   return new Error("Registration photos unavailable");
+}
+
+async function guardDirectory(directory: string, create = false): Promise<boolean> {
+  let parent = trustedRoot;
+  // Validate each parent before touching its child, including Windows junctions.
+  for (const child of relative(trustedRoot, directory).split(sep)) {
+    parent = join(/* turbopackIgnore: true */ parent, child);
+    let stat;
+    try {
+      stat = await lstat(/* turbopackIgnore: true */ parent);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!create) return false;
+      try { await mkdir(parent); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+      stat = await lstat(/* turbopackIgnore: true */ parent);
+    }
+    if (!stat.isDirectory() || stat.isSymbolicLink() || resolve(await realpath(/* turbopackIgnore: true */ parent)) !== parent) {
+      throw unavailable();
+    }
+  }
+  return true;
 }
 
 export async function prepareRegistrationPhotos(photos: RegistrationPhotoInput[] = []) {
@@ -47,7 +72,7 @@ export async function prepareRegistrationPhotos(photos: RegistrationPhotoInput[]
   let staging: string | undefined;
   try {
     const stagingRoot = join(uploadRoot, ".staging");
-    await mkdir(stagingRoot, { recursive: true });
+    await guardDirectory(stagingRoot, true);
     staging = await mkdtemp(join(stagingRoot, "registration-"));
     const files: string[] = [];
     const main = Math.max(0, photos.findIndex((photo) => photo.is_main === true));
@@ -80,7 +105,9 @@ export async function prepareRegistrationPhotos(photos: RegistrationPhotoInput[]
       const id = randomUUID();
       const name = `${id}.jpg`;
       const thumbName = `${id}-thumb.jpg`;
+      if (!await guardDirectory(staging)) throw unavailable();
       await writeFile(join(staging, name), image, { flag: "wx" });
+      if (!await guardDirectory(staging)) throw unavailable();
       await writeFile(join(staging, thumbName), thumbnail, { flag: "wx" });
       files.push(name, thumbName);
       rows.push({ path: `profile-photos/${name}`, thumbnailPath: `profile-photos/${thumbName}`, isMain: order === main, order });
@@ -96,11 +123,13 @@ export async function prepareRegistrationPhotos(photos: RegistrationPhotoInput[]
       return result;
     };
     const cleanup = async () => {
+      const stagingExists = await guardDirectory(ownStaging);
+      const finalExists = await guardDirectory(finalRoot);
       for (const name of created) {
-        await rm(join(finalRoot, name), { force: true });
+        if (finalExists) await rm(join(finalRoot, name), { force: true });
         created.delete(name);
       }
-      await rm(ownStaging, { recursive: true, force: true });
+      if (stagingExists) await rm(ownStaging, { recursive: true, force: true });
     };
     return {
       rows,
@@ -108,11 +137,14 @@ export async function prepareRegistrationPhotos(photos: RegistrationPhotoInput[]
         if (state === "published") return;
         if (state === "discarded") throw unavailable();
         try {
-          await mkdir(finalRoot, { recursive: true });
+          if (!await guardDirectory(ownStaging)) throw unavailable();
+          await guardDirectory(finalRoot, true);
           for (const name of files) {
+            if (!await guardDirectory(ownStaging) || !await guardDirectory(finalRoot)) throw unavailable();
             await copyFile(join(ownStaging, name), join(finalRoot, name), constants.COPYFILE_EXCL);
             created.add(name);
           }
+          if (!await guardDirectory(ownStaging)) throw unavailable();
           await rm(ownStaging, { recursive: true, force: true });
           state = "published";
         } catch {
@@ -128,7 +160,9 @@ export async function prepareRegistrationPhotos(photos: RegistrationPhotoInput[]
     };
   } catch (error) {
     if (staging) {
-      try { await rm(staging, { recursive: true, force: true }); } catch { throw unavailable(); }
+      try {
+        if (await guardDirectory(staging)) await rm(staging, { recursive: true, force: true });
+      } catch { throw unavailable(); }
     }
     if (error instanceof RegistrationPhotoError) throw error;
     throw unavailable();
@@ -146,6 +180,7 @@ export async function readRegistrationPhoto(filename: string): Promise<Buffer | 
       "SELECT path FROM profile_photos WHERE path = ? OR thumbnail_path = ? LIMIT 1", [path, path],
     ));
     if (!rows.length) return null;
+    if (!await guardDirectory(finalRoot)) throw unavailable();
     const file = await open(join(finalRoot, filename), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
       const stat = await file.stat();

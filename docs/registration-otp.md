@@ -58,13 +58,16 @@ Chaque `photos[].data` est du base64 brut canonique, sans URI `data:`, espaces o
 Les fichiers sont prepares dans un staging propre a la requete. Les noms finaux sont generes par UUIDv4 ; publication exclusive avant le commit de la transaction qui cree user, profil, interets, metadonnees photo, session et marqueur d'operation. Une erreur nettoie uniquement les fichiers crees par cette operation. En cas d'acquittement de commit incertain, lecture de `auth_registration_operations` : si le marqueur existe, conserver les fichiers et retourner le resultat connu ; si la verification elle-meme echoue, conserver les fichiers par prudence et retourner 503. Ne jamais supprimer les fichiers d'un compte deja commis.
 
 La relecture utilise un verrou courant (`FOR UPDATE` sur MySQL) pour attendre
-la resolution de la transaction initiale. **Blocage avant mise en production :**
-pas encore de reconciliation durable apres arret brutal du processus ou echec
-de cette relecture. Des fichiers staging/finals peuvent alors rester orphelins.
+la resolution de la transaction initiale. **Reserve avant mise en production :**
+pas encore de reprise automatique qualifiee apres arret brutal du processus ou
+echec de cette relecture. Des fichiers staging/finals peuvent rester orphelins
+jusqu'a une maintenance hors ligne.
 Le marqueur transactionnel seul ne permet pas de retrouver une operation annulee.
-Prevoir un manifeste durable ou un rapprochement conservateur, sans supprimer
-de fichiers d'une operation encore active/incertaine. La compensation normale
-testee ne couvre pas ce scenario. Aucune purge automatique improvisee dans ce lot.
+La compensation normale testee ne couvre pas ce scenario. Le lot photos ajoute
+maintenant un rapprochement local conservateur des anciens fichiers non references,
+avec dry-run et confirmation d'arret de TOUS les ecrivains ; voir profile-photos.md.
+Cela ne constitue pas une reprise live automatique ni une procedure production
+validee. Ne jamais purger pendant une operation encore active/incertaine.
 
 `var/uploads` doit etre un volume persistant partage selon le deploiement ;
 `PUBLIC_STORAGE_URL` change une URL, sans copier les JPEGs vers un fournisseur.

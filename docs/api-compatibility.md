@@ -157,6 +157,14 @@ testees selon les appels mobiles : preferences et libelle localisation reellemen
 persistes, interets/traits synchronises et GET/PUT coherents. Aucun champ absent
 n'est efface ; locationId non caracterise et occupation libre refusent 422.
 Trois parcours executent les sources mobiles, dont les edits de profil apres
-redemarrage, sans build Expo. Voir profile-update.md. Suite : CRUD photos.
+redemarrage, sans build Expo. Voir profile-update.md.
+
+CRUD photos implemente et teste : multipart borne, nouvel ajout en tete de
+reponse pour uploadPhoto(), aliases camel/snake, suppression propre, permutation
+complete et principale atomique. Quatrieme parcours avec les services mobiles,
+FormData natif adapte dans Node, JPEGs et SQL reels, redemarrage et refus croises.
+Le reducer mobile peut garder une ancienne image avatar apres suppression avant
+le prochain GET ; le serveur ne masque pas ce defaut par une redirection de l'URL
+supprimee. Voir profile-photos.md. Suite : comptes/mots de passe.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

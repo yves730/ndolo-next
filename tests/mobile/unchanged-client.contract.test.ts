@@ -24,12 +24,16 @@ type MobileProfile = {
   id: number; firstName: string; lastName: string; bio: string | null; churchName: string | null;
   location: unknown; locationDisplay: string; locationPrecise: boolean; photoCount: number;
   interests: { id: number }[]; personalityTraits: { id: number }[];
+  photos: MobilePhoto[]; profileImage: string | null;
 };
+type MobilePhoto = { id: number; url: string; thumbnailUrl: string | null; isMain: boolean; order: number };
 type MobileProfileService = {
   getProfile(): Promise<MobileProfile>;
   updateProfile(data: Record<string, unknown>): Promise<MobileProfile>;
   updatePreferences(data: Record<string, unknown>): Promise<MobileProfile>;
   updateLocation(data: Record<string, unknown>): Promise<MobileProfile>;
+  uploadPhoto(uri: string): Promise<MobilePhoto>;
+  deletePhoto(id: number): Promise<void>;
 };
 
 let fixture: Awaited<ReturnType<typeof createAuthHttpFixture>>;
@@ -198,4 +202,62 @@ it("persists unchanged mobile profile edits, preferences and location through re
   await fixture.restart();
   expect(await profileService.getProfile()).toEqual(persisted);
   await service.logout();
+});
+
+it("uploads and deletes with the unchanged native photo service over real multipart HTTP", async () => {
+  const png = await sharp({ create: { width: 600, height: 500, channels: 3, background: "#825f42" } }).png().toBuffer();
+  const nativeForm = globalThis.FormData;
+  type NativeFile = { uri: string; name: string; type: string };
+  // React Native turns a {uri,name,type} part into file bytes. Node needs this explicit native-boundary adapter.
+  class NativePhotoForm extends nativeForm {
+    override append(name: string, value: string | Blob | NativeFile, filename?: string) {
+      if (typeof value === "object" && !(value instanceof Blob)) {
+        if (!["file:///synthetic-camera-1.png", "file:///synthetic-camera-2.png"].includes(value.uri)) throw new Error("Unexpected native photo URI");
+        super.append(name, new Blob([new Uint8Array(png)], { type: value.type }), value.name);
+      } else if (typeof value === "string") super.append(name, value);
+      else super.append(name, value, filename);
+    }
+  }
+  vi.stubGlobal("FormData", NativePhotoForm);
+  try {
+    const account = await service.register({ email: "mobile-photos@example.invalid", password: "Synthetic-Photos-Only!",
+      password_confirmation: "Synthetic-Photos-Only!", first_name: "Photo", last_name: "Fixture", gender: "female",
+      date_of_birth: "1994-06-15", profession_id: 42 });
+    expect((await profileService.getProfile()).photos).toEqual([]);
+    const first = await profileService.uploadPhoto("file:///synthetic-camera-1.png");
+    const second = await profileService.uploadPhoto("file:///synthetic-camera-2.png");
+    expect(first).toMatchObject({ isMain: true, order: 0 });
+    expect(second).toMatchObject({ isMain: false, order: 1 });
+    expect(second.id).not.toBe(first.id);
+    expect((await profileService.getProfile()).photos.map((photo) => photo.id)).toEqual([first.id, second.id]);
+    for (const photo of [first, second]) {
+      expect(photo.thumbnailUrl).toEqual(expect.any(String));
+      for (const url of [photo.url, photo.thumbnailUrl!]) {
+        const response = await axios.get(url, { responseType: "arraybuffer" });
+        expect(response.status).toBe(200);
+        expect(response.headers["content-type"]).toBe("image/jpeg");
+        expect(await sharp(Buffer.from(response.data)).metadata()).toMatchObject({ format: "jpeg" });
+      }
+    }
+    const main = await client.default.put(`/profile/photos/${second.id}/set-main`);
+    expect(main.data.data.photos.map((photo: MobilePhoto) => photo.id)).toEqual([first.id, second.id]);
+    expect(main.data.data.photos.filter((photo: MobilePhoto) => photo.isMain).map((photo: MobilePhoto) => photo.id)).toEqual([second.id]);
+    const reordered = await client.default.put("/profile/photos/reorder", { photo_ids: [second.id, first.id] });
+    expect(reordered.data.data.photos.map((photo: MobilePhoto) => photo.id)).toEqual([second.id, first.id]);
+    const stored = await profileService.getProfile();
+    const [sql] = await fixture.admin.execute("SELECT user_id,(SELECT COUNT(*) FROM profile_photos WHERE profile_id=p.id) AS photos FROM profiles p WHERE id=?", [account.profile.id]);
+    const record = (sql as Record<string, unknown>[])[0];
+    expect(Number(record.user_id)).toBe(account.user.id);
+    expect(Number(record.photos)).toBe(2);
+    await fixture.restart();
+    expect(await profileService.getProfile()).toEqual(stored);
+    await expect(profileService.deletePhoto(9001)).rejects.toMatchObject({ statusCode: 404 });
+    await profileService.deletePhoto(second.id);
+    expect((await profileService.getProfile()).photos).toMatchObject([{ id: first.id, order: 0, isMain: true }]);
+    await expect(axios.get(second.url)).rejects.toMatchObject({ response: { status: 404 } });
+    await profileService.deletePhoto(first.id);
+    expect(await profileService.getProfile()).toMatchObject({ photos: [], photoCount: 0, profileImage: null });
+    await expect(axios.get(first.url)).rejects.toMatchObject({ response: { status: 404 } });
+    await service.logout();
+  } finally { vi.unstubAllGlobals(); }
 });

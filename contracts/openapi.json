@@ -116,6 +116,63 @@
           "data": { "$ref": "./profile-response.schema.json#/$defs/ownProfile" }
         }
       },
+      "PhotosUploadInput": {
+        "type": "object",
+        "required": ["photos[]"],
+        "description": "Repeated multipart photos[] file parts, not JSON/base64. At most 5 MiB (5242880 bytes) per file and 31 MiB (32505856 bytes) for the entire multipart body, including overhead, enforced while streaming even without Content-Length. Actual JPEG, PNG or WebP only; raw width and height must each be 400 through 4000 pixels inclusive. Client filenames are ignored. Runtime checks enforce byte limits, decoded image type and dimensions.",
+        "properties": {
+          "photos[]": {
+            "type": "array", "minItems": 1, "maxItems": 6,
+            "items": { "type": "string", "format": "binary", "description": "JPEG/PNG/WebP file, at most 5242880 bytes; raw dimensions 400..4000 per axis." }
+          }
+        }
+      },
+      "PhotosReorderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["photo_ids"],
+        "properties": {
+          "photo_ids": {
+            "type": "array", "maxItems": 6, "uniqueItems": true,
+            "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "description": "Complete permutation of all current photo IDs owned by the authenticated profile. Runtime rejects missing, unknown or foreign IDs with 422 and no changes. Empty is valid only when the profile has no photos. Reordering never changes the main photo."
+          }
+        }
+      },
+      "PhotosMutationPhoto": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "url", "thumbnailUrl", "isMain", "order", "createdAt", "thumbnail_url", "is_main"],
+        "description": "Public photo projection only; never physical filesystem paths or private metadata. Legacy thumbnail_url equals thumbnailUrl and is_main equals isMain; alias equality is enforced at runtime.",
+        "properties": {
+          "id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "url": { "type": "string" },
+          "thumbnailUrl": { "type": ["string", "null"] },
+          "isMain": { "type": "boolean" },
+          "order": { "type": "integer" },
+          "createdAt": { "type": ["string", "null"], "format": "date-time" },
+          "thumbnail_url": { "type": ["string", "null"] },
+          "is_main": { "type": "boolean" }
+        }
+      },
+      "PhotosMutationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["success", "message", "data"],
+        "properties": {
+          "success": { "const": true },
+          "message": { "type": "string" },
+          "data": {
+            "type": "object", "additionalProperties": false,
+            "required": ["photos", "photo_count"],
+            "description": "Complete collection after mutation; photo_count equals photos.length. Exactly one photo is main when nonempty. Upload returns new photos first in file order, followed by previous photos in canonical persisted order, without persisting that response-only reorder. Other mutations return canonical persisted order.",
+            "properties": {
+              "photos": { "type": "array", "maxItems": 6, "items": { "$ref": "#/components/schemas/PhotosMutationPhoto" } },
+              "photo_count": { "type": "integer", "minimum": 0, "maximum": 6 }
+            }
+          }
+        }
+      },
       "PhoneCodeInput": {
         "type": "object", "required": ["phone"],
         "properties": { "phone": { "type": "string", "maxLength": 64, "description": "International number starting with + after trimming; libphonenumber-js valid, no extension, canonicalized to E.164. No default country or account lookup." } }
@@ -197,6 +254,57 @@
         "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["success", "message"], "properties": {
           "success": { "const": false }, "message": { "enum": ["Trop de tentatives. Reessayez plus tard.", "Reessayez plus tard."] }
         } } } }
+      },
+      "PhotosMutationSuccess": {
+        "description": "Atomic mutation committed; complete photo collection, not only changed photos. Upload uses new-files-first response order; other mutations use canonical persisted order.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhotosMutationResponse" } } }
+      },
+      "PhotosNotFound": {
+        "description": "Profile absent/deleted, or photo unknown/foreign. Unknown and foreign photos have the same 404 body; no ownership disclosure or implicit profile creation.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["success", "message"],
+          "properties": { "success": { "const": false }, "message": { "type": "string" } }
+        } } }
+      },
+      "PhotosBadMultipart": {
+        "description": "Malformed multipart body or boundary; no partial mutation.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["message"],
+          "properties": { "message": { "const": "Malformed multipart" } }
+        } } }
+      },
+      "PhotosUnsupportedMedia": {
+        "description": "Request Content-Type must be multipart/form-data. Per-part MIME and filenames are not authoritative: actual decoded JPEG/PNG/WebP content is required; invalid image content or another image format returns 422, not 415.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["message"],
+          "properties": { "message": { "type": "string" } }
+        } } }
+      },
+      "PhotosInvalid": {
+        "description": "Invalid files, dimensions, per-file size, list or six-photo total quota. Reorder must be a complete distinct own-ID permutation. No partial changes. Safe error arrays keyed by field.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["message", "errors"],
+          "properties": {
+            "message": { "type": "string" },
+            "errors": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+          }
+        } } }
+      },
+      "PhotosCapacityExceeded": {
+        "description": "Local processing capacity exhausted. Upload admits at most two active requests per process, before reading the body. No partial mutation.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "Retry-After": { "description": "Positive integer seconds before retry.", "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["success", "message"],
+          "properties": { "success": { "const": false }, "message": { "type": "string" } }
+        } } }
       },
       "PhoneCodeAccepted": {
         "description": "Provider accepted the SMS request; not proof of handset delivery. Raw OTP is never returned, including locally.",
@@ -425,6 +533,86 @@
               }
             } } }
           },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/profile/photos": {
+      "post": {
+        "operationId": "uploadOwnProfilePhotos",
+        "summary": "Atomically add photos to the authenticated profile",
+        "description": "Bearer only; never implicitly creates a profile. Repeated multipart photos[] parts: 1..6 files, each <=5 MiB (5242880 bytes), entire body <=31 MiB (32505856 bytes), including overhead and without Content-Length. Actual JPEG/PNG/WebP, raw dimensions 400..4000 inclusive per axis; filenames ignored. Same generated JPEG/thumbnail pipeline as registration, but registration retains its distinct input contract. At most six stored photos total, checked under account/profile lock. At most two active uploads per process, admitted before reading the body. All files accepted and published or the mutation is cancelled; no partial success. First photo of an empty profile becomes main; later uploads preserve main, including uploads from the avatar button. Returns the COMPLETE collection with new photos first in file order, then old photos in canonical order; this response ordering does not reorder persisted records. Profile updated_at and activity are committed with the mutation. All responses are private, no-store. See docs/profile-photos.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "multipart/form-data": {
+            "schema": { "$ref": "#/components/schemas/PhotosUploadInput" },
+            "encoding": { "photos[]": { "contentType": "image/jpeg, image/png, image/webp", "style": "form", "explode": true } }
+          } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PhotosMutationSuccess" },
+          "400": { "$ref": "#/components/responses/PhotosBadMultipart" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/PhotosNotFound" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/PhotosUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PhotosInvalid" },
+          "429": { "$ref": "#/components/responses/PhotosCapacityExceeded" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/profile/photos/{id}": {
+      "delete": {
+        "operationId": "deleteOwnProfilePhoto",
+        "summary": "Delete one photo owned by the authenticated profile",
+        "description": "Bearer only; no implicit profile creation. Unknown and foreign photo IDs return the same 404. Atomically delete metadata, renumber remaining orders contiguously, and promote the first remaining photo only if main was deleted. Commit profile updated_at and activity together. File cleanup is queued in the transaction and attempted after commit; cleanup failure does not undo logical deletion or redirect a deleted URL to another photo. Returns the full collection in canonical persisted order. All responses are private, no-store. See docs/profile-photos.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/PhotosMutationSuccess" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/PhotosNotFound" },
+          "422": { "$ref": "#/components/responses/PhotosInvalid" },
+          "429": { "$ref": "#/components/responses/PhotosCapacityExceeded" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/profile/photos/reorder": {
+      "put": {
+        "operationId": "reorderOwnProfilePhotos",
+        "summary": "Set the complete order of the authenticated profile's photos",
+        "description": "Bearer only; JSON photo_ids must be a complete permutation of distinct own safe-positive integer IDs, maximum six. Empty list is valid only for a profile with no photos. Invalid lists give 422 with no change. Atomically persist contiguous order, profile updated_at and activity; main photo is unchanged. Returns the complete collection in canonical persisted order. Never implicitly creates a profile. All responses are private, no-store. See docs/profile-photos.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhotosReorderInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PhotosMutationSuccess" },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/PhotosNotFound" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/PhotosInvalid" },
+          "429": { "$ref": "#/components/responses/PhotosCapacityExceeded" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/profile/photos/{id}/set-main": {
+      "put": {
+        "operationId": "setOwnProfileMainPhoto",
+        "summary": "Select the authenticated profile's main photo without reordering",
+        "description": "Bearer only; no request body. Requires an own photo ID; unknown and foreign IDs return the same 404. Atomically select exactly one main photo, preserving all persisted orders, and commit profile updated_at and activity. Returns the complete collection in canonical persisted order. Never implicitly creates a profile. All responses are private, no-store. See docs/profile-photos.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 } }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/PhotosMutationSuccess" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/PhotosNotFound" },
+          "422": { "$ref": "#/components/responses/PhotosInvalid" },
+          "429": { "$ref": "#/components/responses/PhotosCapacityExceeded" },
           "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
         }
       }

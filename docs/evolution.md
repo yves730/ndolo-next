@@ -358,3 +358,42 @@ Ces valeurs ne sont ni fournies par le depot ni reclamees dans le chat.
 Prochain lot : CRUD des photos (multipart, ordre/photo principale, suppression
 et compensation). Les blocages de production du lot inscription/OTP restent
 ouverts ; ce lot n'annonce ni livraison SMS ni recette UI Expo.
+
+## Lot valide localement : gestion des photos
+
+- [x] Contrat mobile/Laravel releve ; nouveaux uploads en tete de reponse,
+  aliases camel/snake et mutations atomiques documentes dans profile-photos.md.
+- [x] Upload multipart borne, suppression, ordre et principale implementes.
+- [x] Preuve de commit et file persistante de nettoyage, reprise testee.
+- [x] SQLite/MariaDB, concurrence et parcours HTTP/mobile verifies.
+- [x] Relecture et documentation terminees ; lot pret a publier.
+
+### Resultats verifies
+
+- Quatre mutations propres : POST photos, DELETE photo, PUT reorder et set-main.
+  Reponse complete camelCase avec aliases legacy ; upload nouvel ajout en tete
+  uniquement dans la reponse, ordre persiste conserve.
+- JPEG/PNG/WebP 400-4000 pixels et 5 MiB, corps 31 MiB borne meme en streaming,
+  vraie verification des pixels, retrait des metadonnees, JPEG et miniature.
+- Limite six verifiee sous verrou, principale unique, promotion apres suppression,
+  ordre contigu et permutation complete ; erreurs et rollback sans succes partiel.
+- Migration 007 : preuve de commit et file de nettoyage. Suppression physique
+  apres commit, echecs retentes sans bloquer les jobs suivants. Protection des
+  chemins references, noms generes uniquement, gardes anti-liens/jonctions.
+- npm run check : lint/typage, 927 tests standards et build reussis. Le build
+  final n'emet plus d'alerte de tracing de tout le workspace pour les gardes disque.
+- npm run test:mysql : 167 passes, 1 ignore (privilege symlink fichier Windows).
+  Concurrence de quota, principale, ordre/suppression et lecture courante verifies.
+- npm run test:mobile-contract : 4 parcours passent ; nouvel upload/delete par
+  sources mobiles existantes, adaptation FormData natif seulement dans le banc,
+  vrai multipart/SQL/JPEGs, main/reorder, redemarrage et URL supprimees 404.
+- npm run test:auth:http : parcours de sessions historique valide.
+- Application 007 et relance 001-007 : checksums verifies, rien rejoue ; seed
+  public identique. Migrations 001-006 et mobile non modifies.
+- Reconciliation hors ligne conservatrice ajoutee/testee sur fixtures isolees,
+  dry-run par defaut. Aucun --apply sur les uploads de travail reels. Le script
+  n'est pas un worker production ni une preuve automatique d'arret des ecrivains.
+
+Prochain lot : comptes, changement et recuperation du mot de passe selon les
+appels mobiles. Reprises/supervision de stockage en production et cache avatar
+mobile restent a qualifier ; voir profile-photos.md et reprise.md.

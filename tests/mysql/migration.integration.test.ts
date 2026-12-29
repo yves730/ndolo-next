@@ -13,6 +13,7 @@ import loginMigration from "../../migrations/mysql/003-login-attempts.json";
 import mobileMigration from "../../migrations/mysql/004-mobile-refresh-sessions.json";
 import registrationMigration from "../../migrations/mysql/005-registration-otp.json";
 import profileUpdateMigration from "../../migrations/mysql/006-profile-personality-traits.json";
+import profilePhotosMigration from "../../migrations/mysql/007-profile-photos.json";
 import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
 import lookups from "../../contracts/lookup-responses.schema.json";
@@ -90,7 +91,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -109,7 +110,7 @@ beforeEach(async () => {
   vi.stubEnv("APP_URL", "http://localhost:3000");
   vi.stubEnv("PUBLIC_STORAGE_URL", undefined);
   vi.stubEnv("SANCTUM_TOKEN_PREFIX", undefined);
-  for (const table of ["auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
+  for (const table of ["profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
     await admin!.query(`DELETE FROM \`${table}\``);
   }
   // A previous test intentionally reaches unsigned BIGINT max; reset only our empty test tables.

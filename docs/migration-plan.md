@@ -334,6 +334,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Inscription email du mobile inchange persistee, photos JPEG et reconnexion verifiees sur serveur reel local.
 - [x] Challenges OTP anonymes, quotas et consommation testes sur SQLite/MariaDB avec SMS simule.
 - [x] PUT profile partiel, preferences/localisation et pivots interets/traits verifies sur SQLite/MariaDB et sources mobiles inchangees.
+- [x] Upload/suppression/ordre/principale photos et file durable de nettoyage verifies sur SQLite/MariaDB et HTTP multipart mobile.
+- [x] Reconciliation locale hors ligne des anciens medias testee sur fixtures isolees, dry-run par defaut.
 - [ ] SMS reel, bienvenue asynchrone et reconciliation durable des medias apres crash valides avant production.
 - [ ] Parcours complet sur appareil/Expo et gestion des pannes reseau verifies (aucune modification mobile imposee).
 - [ ] Contrats historiques valides sur environnement isole.

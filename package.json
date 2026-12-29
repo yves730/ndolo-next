@@ -18,6 +18,7 @@
     "db:recipe:references": "node scripts/extend-recipe-db.mjs",
     "db:mysql:migrate": "node scripts/migrate-mysql.mjs",
     "db:mysql:recipe": "node scripts/create-mysql-recipe.mjs",
+    "media:reconcile": "node scripts/reconcile-photos.mjs",
     "test:mysql": "vitest run --config vitest.mysql.config.ts",
     "test:auth:http": "node scripts/smoke-auth-me.mjs",
     "test:mobile-contract": "vitest run --config vitest.mobile.config.ts",

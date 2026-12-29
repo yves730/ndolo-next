@@ -87,7 +87,7 @@ async function main() {
     source.close();
   }
   const checksum = createHash("sha256").update(JSON.stringify(data)).digest("hex");
-  const migrationChecksums = new Map(["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions", "005-registration-otp", "006-profile-personality-traits"].map((name) => [name,
+  const migrationChecksums = new Map(["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions", "005-registration-otp", "006-profile-personality-traits", "007-profile-photos"].map((name) => [name,
     createHash("sha256").update(readFileSync(new URL(`../migrations/mysql/${name}.json`, import.meta.url))).digest("hex"),
   ]));
   const connection = await createConnection(config);
@@ -107,7 +107,7 @@ async function main() {
       "SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?",
       [config.database],
     );
-    const authTables = ["users", "personal_access_tokens", "profile_locations", "profile_photos", "interest_profile", "personality_trait_profile", "settings", "auth_login_attempts", "auth_refresh_sessions", "auth_session_access_tokens", "auth_registration_operations", "auth_phone_challenges"];
+    const authTables = ["users", "personal_access_tokens", "profile_locations", "profile_photos", "profile_photo_operations", "profile_photo_cleanup", "interest_profile", "personality_trait_profile", "settings", "auth_login_attempts", "auth_refresh_sessions", "auth_session_access_tokens", "auth_registration_operations", "auth_phone_challenges"];
     const expectedTables = [...Object.keys(columns), ...authTables, "ndolo_migrations", "ndolo_recipe_seeds"];
     if (tables.length !== expectedTables.length || tables.some((table) =>
       !expectedTables.includes(table.name) || table.type !== "BASE TABLE" || table.engine !== "InnoDB")) {

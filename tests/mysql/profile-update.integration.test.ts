@@ -8,6 +8,7 @@ import migration003 from "../../migrations/mysql/003-login-attempts.json";
 import migration004 from "../../migrations/mysql/004-mobile-refresh-sessions.json";
 import migration005 from "../../migrations/mysql/005-registration-otp.json";
 import migration006 from "../../migrations/mysql/006-profile-personality-traits.json";
+import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 import { apiValidator } from "../support/api-validator.mjs";
@@ -27,7 +28,7 @@ const now = new Date("2026-01-02T03:04:05.987Z");
 const secret = "synthetic-profile-update";
 const credential = `101|${secret}`;
 const otherCredential = `102|${secret}-second`;
-const tables = ["auth_session_access_tokens", "auth_refresh_sessions", "auth_registration_operations", "auth_phone_challenges",
+const tables = ["profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_registration_operations", "auth_phone_challenges",
   "auth_login_attempts", "personality_trait_profile", "profile_photos", "interest_profile", "settings",
   "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations",
   "interests", "personality_traits", "professions", "personal_access_tokens", "users"];
@@ -69,7 +70,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006]) await admin.query(sql);
+  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007]) await admin.query(sql);
 });
 
 afterAll(async () => {

@@ -1,0 +1,8 @@
+{
+  "schema": [
+    "CREATE TABLE profile_photo_operations (id TEXT COLLATE BINARY NOT NULL PRIMARY KEY CHECK (length(id) = 36), user_id INTEGER NOT NULL CHECK (user_id >= 0), created_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE)",
+    "CREATE INDEX profile_photo_operations_user_index ON profile_photo_operations (user_id)",
+    "CREATE TABLE profile_photo_cleanup (path TEXT COLLATE BINARY NOT NULL PRIMARY KEY CHECK (length(path) <= 255), created_at TEXT NOT NULL, last_attempted_at TEXT NULL)",
+    "CREATE INDEX profile_photo_cleanup_created_index ON profile_photo_cleanup (created_at, path)"
+  ]
+}

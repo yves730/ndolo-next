@@ -1,0 +1,4 @@
+[
+  "CREATE TABLE profile_photo_operations (id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, user_id BIGINT UNSIGNED NOT NULL, created_at DATETIME(6) NOT NULL, PRIMARY KEY (id), KEY profile_photo_operations_user_index (user_id), CONSTRAINT profile_photo_operations_user_fk FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='Profile photo upload commit proof'",
+  "CREATE TABLE profile_photo_cleanup (path VARCHAR(255) NOT NULL, created_at DATETIME(6) NOT NULL, last_attempted_at DATETIME(6) NULL, PRIMARY KEY (path), KEY profile_photo_cleanup_created_index (created_at, path)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin COMMENT='Retryable cleanup of generated local profile photo files'"
+]
