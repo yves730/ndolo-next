@@ -94,3 +94,9 @@ des bases/fichiers synthetiques possedes par les fixtures. Localisations et
 catalogues partages, budgets email restent presents selon le perimetre explicite.
 Les politiques financieres/moderation, l'annulation externe, la retention et
 les vieux cookies/broker/jobs Laravel restent des gates avant une activation reelle.
+
+Depuis le lot social, la garde connait aussi 010 et retire les identites liees
+au compte, familles sociales et compteur social-link par user. Les challenges
+sociaux anonymes restent hors attribution implicite. Un compte sans password
+local exige toujours une future reauth fournisseur pour se supprimer : aucun
+contournement de la verification password n'est introduit.

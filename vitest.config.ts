@@ -13,6 +13,6 @@ export default defineConfig({
     testTimeout: 15000,
     hookTimeout: 15000,
     include: ["tests/**/*.test.ts"],
-    exclude: ["tests/mysql/**", "tests/mobile/**"],
+    exclude: ["tests/mysql/**", "tests/mobile/**", "tests/social/**"],
   },
 });

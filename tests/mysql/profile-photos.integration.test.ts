@@ -14,6 +14,7 @@ import migration006 from "../../migrations/mysql/006-profile-personality-traits.
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
+import migration010 from "../../migrations/mysql/010-social-auth.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 
@@ -33,7 +34,7 @@ const credential = `101|${secret}`;
 const otherCredential = `102|${secret}-second`;
 const root = resolve(process.cwd(), "var", "uploads");
 const preparations: Awaited<ReturnType<typeof images.prepareRegistrationPhotos>>[] = [];
-const tables = ["auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions",
+const tables = ["auth_social_identities", "auth_social_challenges", "auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions",
   "auth_registration_operations", "auth_phone_challenges", "auth_login_attempts", "personality_trait_profile", "profile_photos",
   "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices",
   "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"];
@@ -77,7 +78,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009]) await admin.query(sql);
+  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009, ...migration010]) await admin.query(sql);
   png = await sharp({ create: { width: 600, height: 500, channels: 3, background: "#2468ac" } }).png().toBuffer();
 });
 

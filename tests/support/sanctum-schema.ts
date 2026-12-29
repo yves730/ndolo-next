@@ -5,5 +5,6 @@ import profileUpdate from "../fixtures/profile-update-schema.json";
 import profilePhotos from "../fixtures/profile-photos-schema.json";
 import passwordRecovery from "../fixtures/password-recovery-schema.json";
 import accountDeletion from "../fixtures/account-deletion-schema.json";
+import social from "../fixtures/social-auth-schema.json";
 
-export const authSchema = { schema: [...legacy.schema, ...mobile.schema, ...registration.schema, ...profileUpdate.schema, ...profilePhotos.schema, ...passwordRecovery.schema, ...accountDeletion.schema] };
+export const authSchema = { schema: [...legacy.schema, ...mobile.schema, ...registration.schema, ...profileUpdate.schema, ...profilePhotos.schema, ...passwordRecovery.schema, ...accountDeletion.schema, ...social.schema] };

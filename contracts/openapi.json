@@ -18,7 +18,11 @@
     "schemas": {
       "AccountCredentials": {
         "type": "object",
-        "additionalProperties": false,
+        "$ref": "#/components/schemas/AccountCredentialFields",
+        "unevaluatedProperties": false
+      },
+      "AccountCredentialFields": {
+        "type": "object",
         "required": ["user", "profile", "subscription_enabled", "subscription_alternative_message", "available_payment_methods", "token", "token_type", "refreshToken"],
         "properties": {
           "user": { "$ref": "./auth-me-response.schema.json#/$defs/user" },
@@ -33,6 +37,90 @@
           "refreshToken": { "$ref": "#/components/schemas/RefreshCredential" },
           "token_type": { "const": "Bearer" }
         }
+      },
+      "SocialProvider": { "type": "string", "enum": ["google", "apple"] },
+      "SocialChallengeInput": {
+        "type": "object", "additionalProperties": false, "required": ["provider"],
+        "properties": { "provider": { "$ref": "#/components/schemas/SocialProvider" } }
+      },
+      "SocialProofFields": {
+        "type": "object", "required": ["challenge_id"],
+        "description": "OIDC ID token only, never an opaque access token or application Bearer. id_token or its token alias is required; if both are supplied their values must match, checked at runtime (422). Unknown or out-of-scope fields are rejected. Challenge must belong to the same provider, remain unexpired and unused, and match the verified nonce claim.",
+        "anyOf": [
+          { "required": ["id_token"], "properties": { "id_token": { "$ref": "#/components/schemas/SocialProofFields/properties/id_token" } } },
+          { "required": ["token"], "properties": { "token": { "$ref": "#/components/schemas/SocialProofFields/properties/token" } } }
+        ],
+        "properties": {
+          "provider": { "$ref": "#/components/schemas/SocialProvider" },
+          "id_token": { "type": "string", "minLength": 1, "maxLength": 15000, "writeOnly": true },
+          "token": { "type": "string", "minLength": 1, "maxLength": 15000, "writeOnly": true, "description": "Alias of id_token, not an application access token; equality checked at runtime." },
+          "challenge_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "SocialLoginInput": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/components/schemas/SocialProofFields" }],
+        "properties": { "provider": { "$ref": "#/components/schemas/SocialProvider" } },
+        "required": ["provider"], "unevaluatedProperties": false
+      },
+      "GoogleLoginInput": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/components/schemas/SocialProofFields" }],
+        "properties": { "provider": { "const": "google" } }, "unevaluatedProperties": false,
+        "description": "Provider fixed by route; optional provider must be google. Proof is mandatory even if an application Bearer is supplied."
+      },
+      "AppleLoginInput": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/components/schemas/SocialProofFields" }],
+        "properties": { "provider": { "const": "apple" } }, "unevaluatedProperties": false,
+        "description": "Provider fixed by route; optional provider must be apple. Proof is mandatory even if an application Bearer is supplied."
+      },
+      "SocialLinkInput": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/components/schemas/SocialProofFields" }],
+        "required": ["provider", "current_password"], "unevaluatedProperties": false,
+        "properties": {
+          "provider": { "$ref": "#/components/schemas/SocialProvider" },
+          "current_password": { "$ref": "#/components/schemas/ChangePasswordInput/properties/current_password", "writeOnly": true }
+        }
+      },
+      "SocialCredentials": {
+        "allOf": [{ "$ref": "#/components/schemas/AccountCredentialFields" }],
+        "type": "object", "unevaluatedProperties": false, "required": ["is_new_user"],
+        "properties": { "is_new_user": { "type": "boolean" } },
+        "description": "Unchanged auth/me projection and access/refresh pair plus is_new_user. New accounts have profile:null and require a verified provider email. Their empty password sentinel is never returned; no invented profile, gender, birth date, verification or downloaded avatar. Known provider/sub identities may omit email/name claims; later claims never overwrite local email."
+      },
+      "SocialLoginResponse": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+        "properties": {
+          "success": { "const": true }, "message": { "type": "string" },
+          "data": { "$ref": "#/components/schemas/SocialCredentials" }
+        }
+      },
+      "SocialAliasResponse": {
+        "allOf": [{ "$ref": "#/components/schemas/AccountCredentialFields" }],
+        "type": "object", "unevaluatedProperties": false, "required": ["success", "message", "is_new_user"],
+        "properties": {
+          "success": { "const": true }, "message": { "type": "string" },
+          "is_new_user": { "$ref": "#/components/schemas/SocialCredentials/properties/is_new_user" }
+        },
+        "description": "Flattened social auth payload at root, not under data; same account and credential fields as generic social login."
+      },
+      "SocialFailure": {
+        "type": "object", "additionalProperties": false, "required": ["success", "message"],
+        "properties": { "success": { "const": false }, "message": { "type": "string" } }
+      },
+      "ProfileCreateInput": {
+        "type": "object",
+        "allOf": [{ "$ref": "#/components/schemas/ProfileUpdateInput" }],
+        "required": ["first_name", "last_name", "gender", "date_of_birth"],
+        "properties": {
+          "first_name": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/first_name" },
+          "last_name": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/last_name" },
+          "gender": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/gender" },
+          "date_of_birth": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/date_of_birth" }
+        },
+        "description": "Explicit onboarding: same scalar constraints, nullable fields, aliases, relation references and pivots as ProfileUpdateInput, with these four non-null fields required. Unknown fields and photos are rejected; upload photos separately after creation. Does not change the existing partial PUT contract."
       },
       "RegistrationInput": {
         "type": "object",
@@ -274,6 +362,49 @@
       }
     },
     "responses": {
+      "SocialLoginSuccess": {
+        "description": "Existing provider/sub identity authenticated (200), or new account created (201, is_new_user:true and profile:null). Full auth/me projection and access/refresh pair committed before response; previous account sessions and User PATs revoked as with password login.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialLoginResponse" } } }
+      },
+      "SocialAliasSuccess": {
+        "description": "Same 200 existing / 201 new-account behavior as generic social login, but all auth fields are flattened at the root for legacy helper parsing. No data envelope.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialAliasResponse" } } }
+      },
+      "SocialInvalidProof": {
+        "description": "Identical generic failure for invalid JWT signature/claims, missing verified email for a new account, or unknown, expired, consumed or nonce-mismatched challenge. No provider, account or verifier details; no credentials issued.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialFailure" } } }
+      },
+      "SocialConflict": {
+        "description": "No automatic email linking: a new provider/sub matching an existing email returns ACCOUNT_LINK_REQUIRED, even with an opportunistic Bearer on a public route. Explicit linking also rejects identities owned elsewhere or a different subject already linked for the account/provider. Safe code/message only; no other account details or credentials.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["success", "message", "code"],
+          "properties": {
+            "success": { "const": false }, "message": { "type": "string" },
+            "code": { "type": "string", "enum": ["ACCOUNT_LINK_REQUIRED", "SOCIAL_IDENTITY_CONFLICT"], "description": "ACCOUNT_LINK_REQUIRED for an existing-email collision; SOCIAL_IDENTITY_CONFLICT for other identity-link conflicts." }
+          }
+        } } }
+      },
+      "SocialInvalid": {
+        "description": "Missing or invalid provider, proof, challenge_id or current_password; wrong fixed-route provider; unknown/out-of-scope fields; or conflicting id_token/token aliases. Safe field-keyed validation errors (422). Claim verification failures are generic 401; known provider/sub may omit claim email/name.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/responses/PasswordInvalid/content/application~1json/schema" } } }
+      },
+      "SocialRateLimited": {
+        "description": "Social operation quotas or request/verifier/password-processing capacity exhausted. No credentials issued.",
+        "headers": {
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "Retry-After": { "description": "Positive integer seconds before retry.", "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialFailure" } } }
+      },
+      "SocialUnavailable": {
+        "$ref": "#/components/responses/ReferenceUnavailable",
+        "description": "Generic safe service-unavailable response for missing/invalid provider configuration, unavailable JWKS/provider or storage failure. Never return verifier internals or fabricated success."
+      },
       "PasswordRequestAccepted": {
         "description": "Identical generic acknowledgement for known local, unknown and social-only accounts. All valid emails exercise the same reset/mail inserts; unknown/social-only addresses create NULL-user, unusable encrypted placeholders that the worker skips and removes without delivery. An eligible account's bound proof and encrypted mail job are committed atomically. This is queue acceptance, not email delivery. No public proof or link, no constant-time guarantee.",
         "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
@@ -471,6 +602,133 @@
     }
   },
   "paths": {
+    "/api/v1/auth/social-challenge": {
+      "post": {
+        "operationId": "createSocialChallenge", "summary": "Issue a single-use Google or Apple OIDC nonce challenge",
+        "description": "Public JSON object, at most 16 KiB (16384 bytes) while streaming even without Content-Length, with an absolute five-second body-read deadline; timeout is 400 Malformed JSON. Random 32-byte nonce encoded as 64 lowercase hex characters; only its SHA-256 hash is persisted. Challenge expires after 300 seconds and is single-use, bound to provider. Send this nonce to the provider for its OIDC ID token, then submit the ID token with challenge_id. No application Bearer fallback. All responses private, no-store. See docs/social-auth.md. This backend contract does not implement or claim a working mobile/web social UI; audited helpers/buttons are stubs without proof and must fail closed.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialChallengeInput" } } } },
+        "responses": {
+          "200": {
+            "description": "Provider-bound challenge issued; nonce and challenge are confidential and must not be logged.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "data"],
+              "properties": {
+                "success": { "const": true },
+                "data": {
+                  "type": "object", "additionalProperties": false, "required": ["challenge_id", "nonce", "expires_in"],
+                  "properties": {
+                    "challenge_id": { "type": "string", "format": "uuid" },
+                    "nonce": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                    "expires_in": { "type": "integer", "const": 300 }
+                  }
+                }
+              }
+            } } }
+          },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson", "description": "Malformed JSON, invalid UTF-8, empty body or absolute five-second body-read deadline exceeded." },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/SocialInvalid" },
+          "429": { "$ref": "#/components/responses/SocialRateLimited" },
+          "503": { "$ref": "#/components/responses/SocialUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/social-login": {
+      "post": {
+        "operationId": "socialLogin", "summary": "Authenticate a verified Google or Apple subject",
+        "description": "Public strict JSON, maximum 16 KiB (16384 bytes) while streaming and absolute five-second body-read deadline (400 on timeout). Requires provider, challenge_id and id_token or token alias, with equality checked at runtime if both supplied. No application Bearer fallback, including bodyless helper stubs (400 empty JSON or 422 missing proof fields). Verify RS256 with fixed issuer/JWKS and configured audiences/azp; require exp, iat, sub and provider-issued challenge nonce. Reject expired/future/over-ten-minute proofs. Recheck challenge provider/nonce, expiry and single use under transaction locks before consumption. Lookup exclusively by provider/sub, never auto-link by email. New subject requires verified email; collision is 409 ACCOUNT_LINK_REQUIRED even with a Bearer. New account is passwordless (internal empty-password sentinel never returned), profile:null, with provider display name or generic label and unique username; no fabricated profile data. Existing identity may omit email/name and never overwrites local email from later claims. Credentials use the existing auth/me and access/refresh pair; no password, /me or registration DTO changes. Social session validity remains bound to the linked identity and current password fingerprint. All responses private, no-store. See docs/social-auth.md; no frontend implementation, real-provider login or end-to-end UI claim.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialLoginInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SocialLoginSuccess", "description": "Existing provider/sub; data.is_new_user is false." },
+          "201": { "$ref": "#/components/responses/SocialLoginSuccess", "description": "New passwordless account; data.is_new_user is true and data.profile is null." },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson", "description": "Malformed JSON, invalid UTF-8, empty body or absolute five-second body-read deadline exceeded; no Bearer fallback." },
+          "401": { "$ref": "#/components/responses/SocialInvalidProof" },
+          "409": { "$ref": "#/components/responses/SocialConflict" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/SocialInvalid" },
+          "429": { "$ref": "#/components/responses/SocialRateLimited" },
+          "503": { "$ref": "#/components/responses/SocialUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/google": {
+      "post": {
+        "operationId": "googleLogin", "summary": "Google social-login alias with flattened auth payload",
+        "description": "Same proof verification, single-use challenge, account/session behavior, failures and quotas as POST /api/v1/auth/social-login. Fixed google provider; body provider is optional but must match if supplied (422 otherwise). Required challenge_id and id_token/token alias; conflicting aliases rejected at runtime. Strict JSON, maximum 16384 bytes while streaming, absolute five-second read deadline (400 on timeout). No application Bearer fallback; bodyless legacy stubs fail 400/422, never authenticate. Response auth fields are at root with success/message/is_new_user, not data. All responses private, no-store. Helper compatibility is not a claim of implemented social UI. See docs/social-auth.md.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoogleLoginInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SocialAliasSuccess", "description": "Existing identity; root is_new_user:false." },
+          "201": { "$ref": "#/components/responses/SocialAliasSuccess", "description": "New account; root is_new_user:true and profile:null." },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson", "description": "Malformed/empty JSON, invalid UTF-8 or five-second read deadline; no Bearer fallback." },
+          "401": { "$ref": "#/components/responses/SocialInvalidProof" },
+          "409": { "$ref": "#/components/responses/SocialConflict" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/SocialInvalid" },
+          "429": { "$ref": "#/components/responses/SocialRateLimited" },
+          "503": { "$ref": "#/components/responses/SocialUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/apple": {
+      "post": {
+        "operationId": "appleLogin", "summary": "Apple social-login alias with flattened auth payload",
+        "description": "Same proof verification, single-use challenge, account/session behavior, failures and quotas as POST /api/v1/auth/social-login. Fixed apple provider; body provider is optional but must match if supplied (422 otherwise). Required challenge_id and id_token/token alias; conflicting aliases rejected at runtime. Strict JSON, maximum 16384 bytes while streaming, absolute five-second read deadline (400 on timeout). No application Bearer fallback; bodyless legacy stubs fail 400/422, never authenticate. Response auth fields are at root with success/message/is_new_user, not data. All responses private, no-store. Helper compatibility is not a claim of implemented social UI. See docs/social-auth.md.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AppleLoginInput" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/SocialAliasSuccess", "description": "Existing identity; root is_new_user:false." },
+          "201": { "$ref": "#/components/responses/SocialAliasSuccess", "description": "New account; root is_new_user:true and profile:null." },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson", "description": "Malformed/empty JSON, invalid UTF-8 or five-second read deadline; no Bearer fallback." },
+          "401": { "$ref": "#/components/responses/SocialInvalidProof" },
+          "409": { "$ref": "#/components/responses/SocialConflict" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/SocialInvalid" },
+          "429": { "$ref": "#/components/responses/SocialRateLimited" },
+          "503": { "$ref": "#/components/responses/SocialUnavailable" }
+        }
+      }
+    },
+    "/api/v1/auth/social-link": {
+      "post": {
+        "operationId": "linkSocialIdentity", "summary": "Explicitly link a provider identity using current local password and OIDC proof",
+        "description": "Application Bearer plus the same provider/id_token (token alias)/challenge_id proof as social-login and current_password. Target account derives only from Bearer. Strict JSON, maximum 16384 bytes while streaming and absolute five-second read deadline (400 on timeout). Same provider verification and single-use challenge rules as social-login; no automatic email linking. Verify both provider proof and local password before linking; identity owned elsewhere or another subject already linked for this account/provider is a safe coded 409. No replacement session or credentials; success is message only. Missing/invalid/wrong-scope fields and alias/provider conflicts are 422. All responses private, no-store. Backend contract only, no implemented UI claim. See docs/social-auth.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialLinkInput" } } } },
+        "responses": {
+          "200": {
+            "description": "Explicit identity link committed; success/message only, no data or replacement credentials.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PasswordSuccess" } } }
+          },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson", "description": "Malformed/empty JSON, invalid UTF-8 or absolute five-second body-read deadline exceeded." },
+          "401": {
+            "description": "Application Bearer failure uses the common Unauthenticated body and WWW-Authenticate: Bearer header. Invalid provider proof or failed current-password verification uses generic success:false/message without verifier or account details; no linking.",
+            "headers": {
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+              "WWW-Authenticate": { "description": "Present for application Bearer authentication failures.", "schema": { "type": "string", "const": "Bearer" } }
+            },
+            "content": { "application/json": { "schema": { "oneOf": [
+              { "$ref": "#/components/responses/Unauthenticated/content/application~1json/schema" },
+              { "$ref": "#/components/schemas/SocialFailure" }
+            ] } } }
+          },
+          "409": { "$ref": "#/components/responses/SocialConflict" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/SocialInvalid" },
+          "429": { "$ref": "#/components/responses/SocialRateLimited" },
+          "503": { "$ref": "#/components/responses/SocialUnavailable" }
+        }
+      }
+    },
     "/api/v1/auth/delete-account": {
       "delete": {
         "operationId": "deleteAccount", "summary": "Delete the authenticated account within the gated local pilot",
@@ -694,6 +952,37 @@
       }
     },
     "/api/v1/profile": {
+      "post": {
+        "operationId": "createOwnProfile", "summary": "Explicitly create the authenticated owner's onboarding profile",
+        "description": "Bearer only; target derived exclusively from the authenticated account. Required first_name, last_name, gender and date_of_birth plus the same optional scalar/nullable/reference/pivot fields and runtime validation as ProfileUpdateInput. Uses the existing profile JSON parser, maximum 64 KiB (65536 bytes) enforced while streaming even without Content-Length; no social five-second read-deadline claim. Existing profiles, including soft-deleted profiles, return 409 rather than recreation or revival. GET/PUT never implicitly create profiles. Returns the complete camelCase ownProfile DTO including photos, main photo, interests and personalityTraits, not the auth/me projection or only supplied fields. Photos are uploaded separately through existing multipart endpoints after creation. auth/me, registration, password DTOs and partial PUT schema remain unchanged. All responses private, no-store. This backend onboarding contract does not claim a wired mobile/web UI. See docs/social-auth.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": {
+          "required": true, "description": "JSON object, maximum 65536 bytes; same existing profile parser and validation as PUT, with four required onboarding fields.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileCreateInput" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Profile created; success:true, message and complete data:ownProfile (camelCase DTO).",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileUpdateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": {
+            "description": "The account already has a profile, including a soft-deleted profile. No creation, replacement or revival.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SocialFailure" } } }
+          },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": {
+            "description": "Missing/non-null required onboarding fields, invalid scalars, references, pivots, aliases, date/age or preference order; unsupported/unknown fields rejected. Same safe field-keyed validation shape as PUT.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/paths/~1api~1v1~1profile/put/responses/422/content/application~1json/schema" } } }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      },
       "get": {
         "operationId": "getOwnProfile",
         "summary": "Return only the authenticated owner's profile",

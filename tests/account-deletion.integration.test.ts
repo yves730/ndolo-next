@@ -41,9 +41,9 @@ const root = resolve(process.cwd(), "var", "uploads");
 const preparations: Awaited<ReturnType<typeof prepareRegistrationPhotos>>[] = [];
 const tables = ["users", "profiles", "profile_photos", "interest_profile", "personality_trait_profile", "personal_access_tokens",
   "auth_refresh_sessions", "auth_session_access_tokens", "auth_password_resets", "auth_password_mail",
-  "auth_registration_operations", "profile_photo_operations", "profile_photo_cleanup", "auth_account_deletions"];
+  "auth_registration_operations", "profile_photo_operations", "profile_photo_cleanup", "auth_account_deletions", "auth_social_identities"];
 const sharedTables = ["profile_locations", "professions", "interests", "personality_traits", "denominations", "churches",
-  "church_practices", "denomination_practices", "settings", "auth_phone_challenges"];
+  "church_practices", "denomination_practices", "settings", "auth_phone_challenges", "auth_social_challenges"];
 let directory: string;
 let path: string;
 let now: Date;
@@ -237,10 +237,10 @@ describe("own account deletion on the complete SQLite pilot schema", () => {
     await requestPasswordReset({ email: sessionEmail }, now);
     const [proof] = rows("SELECT id FROM auth_password_resets WHERE user_id=501");
     await requestPasswordReset({ email: "unknown@example.invalid" }, now);
-    const privateKeys = [...["password-change", "account-delete"].map((scope) => authSubjectBucket(scope, "501")), authSubjectBucket("password-reset", String(proof.id))];
+    const privateKeys = [...["password-change", "account-delete", "social-link"].map((scope) => authSubjectBucket(scope, "501")), authSubjectBucket("password-reset", String(proof.id))];
     const emailKeys = [sessionEmail, "bob@example.invalid", "unknown@example.invalid", "pending-registration@example.invalid"]
       .flatMap((email) => ["login", "register", "password-forgot"].map((scope) => authSubjectBucket(scope, email)));
-    const keep = [...emailKeys, authSubjectBucket("password-change", "702"),
+    const keep = [...emailKeys, authSubjectBucket("password-change", "702"), authSubjectBucket("social-link", "702"),
       ...["login", "register", "password-forgot", "password-reset"].map((scope) => createHash("sha256").update(`${scope}:global:v1`).digest("hex"))];
     database((db) => {
       if (casePeer) db.prepare("INSERT INTO users (id,name,email,password) VALUES (703,'Case Peer','Alice@example.invalid',?)").run(sessionHash);
@@ -262,6 +262,63 @@ describe("own account deletion on the complete SQLite pilot schema", () => {
     expect(rows("SELECT * FROM auth_password_resets")).toEqual(anonymous);
     expect(rows("SELECT * FROM auth_password_mail")).toEqual(mail);
     expect(state(sharedTables)).toEqual(shared);
+  });
+
+  it("erases owned social families before identities, retaining peer identities and anonymous challenges", async () => {
+    const ownId = randomUUID();
+    const peerId = randomUUID();
+    database((db) => {
+      const insert = db.prepare("INSERT INTO auth_social_identities (id,provider,subject,user_id,created_at) VALUES (?,'google',?,?,?)");
+      insert.run(ownId, "own-subject", 501, sqlAuthTime(now));
+      insert.run(peerId, "peer-subject", 702, sqlAuthTime(now));
+      db.prepare("INSERT INTO auth_social_challenges (id,provider,nonce_hash,expires_at,created_at) VALUES (?,'google',?,?,?)")
+        .run(randomUUID(), createHash("sha256").update("anonymous-nonce").digest("hex"), sqlAuthTime(now), sqlAuthTime(now));
+    });
+    const own = await storage.withWriteDatabase((db) => createMobileSession(db, "501", sessionHash, now, ownId));
+    const peer = await storage.withWriteDatabase((db) => createMobileSession(db, "702", sessionHash, now, peerId));
+    const shared = state(sharedTables);
+    const realWrite = storage.withWriteDatabase;
+    const stages: string[] = [];
+    vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async run(sql, params) {
+        if (sql === "DELETE FROM auth_social_identities WHERE user_id=?") {
+          expect(await db.all("SELECT id FROM auth_refresh_sessions WHERE user_id=?", [501])).toEqual([]);
+        }
+        stages.push(sql);
+        return db.run(sql, params);
+      },
+    }), isolation));
+    await deleteOwnAccount(own.token, input, now);
+    expect(rows("SELECT id FROM auth_social_identities")).toEqual([{ id: peerId }]);
+    expect(stages.indexOf("DELETE FROM auth_refresh_sessions WHERE user_id=?")).toBeLessThan(stages.indexOf("DELETE FROM auth_social_identities WHERE user_id=?"));
+    expect(state(sharedTables)).toEqual(shared);
+    expect(await verifyDatabaseSanctumPersonalToken(peer.token, { now })).not.toBeNull();
+    await expect(refreshMobileSession(own.refreshToken, now)).rejects.toBeInstanceOf(UnauthenticatedError);
+    expect((await refreshMobileSession(peer.refreshToken, now)).refreshToken).toBe(peer.refreshToken);
+  });
+
+  it.each(["password", "social", "unknown"])("refuses cross-owner identity cascades even for a %s family", async (mode) => {
+    const paths = await media();
+    const identityId = randomUUID();
+    database((db) => db.prepare("INSERT INTO auth_social_identities (id,provider,subject,user_id,created_at) VALUES (?,'google','own-subject',501,?)")
+      .run(identityId, sqlAuthTime(now)));
+    const peer = await storage.withWriteDatabase((db) => createMobileSession(db, "702", sessionHash, now));
+    database((db) => db.prepare("UPDATE auth_refresh_sessions SET auth_method=?,social_identity_id=? WHERE id=?")
+      .run(mode, identityId, peer.refreshToken.split(".")[1]));
+    const before = state();
+    const shared = state(sharedTables);
+    const realWrite = storage.withWriteDatabase;
+    const writes: string[] = [];
+    vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async run(sql, params) { writes.push(sql); return db.run(sql, params); },
+    }), isolation));
+    const response = await DELETE(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+    expect(writes.some((sql) => /^(DELETE|INSERT INTO profile_photo_cleanup|INSERT INTO auth_account_deletions)/.test(sql))).toBe(false);
+    expect(state()).toEqual(before);
+    expect(state(sharedTables)).toEqual(shared);
+    await files(paths, true);
   });
 
   it("commits durable cleanup despite disk failure, defers shared references and retries after their removal", async () => {
@@ -290,7 +347,7 @@ describe("own account deletion on the complete SQLite pilot schema", () => {
     const { paths } = await graph();
     const realWrite = storage.withWriteDatabase;
     for (const target of ["INSERT INTO profile_photo_cleanup", ...["interest_profile", "personality_trait_profile", "profile_photos", "profiles",
-      "personal_access_tokens", "auth_refresh_sessions", "auth_password_resets", "auth_registration_operations", "profile_photo_operations", "auth_login_attempts"].map((table) => `DELETE FROM ${table} WHERE`),
+      "personal_access_tokens", "auth_refresh_sessions", "auth_social_identities", "auth_password_resets", "auth_registration_operations", "profile_photo_operations", "auth_login_attempts"].map((table) => `DELETE FROM ${table} WHERE`),
       "INSERT INTO auth_account_deletions", "DELETE FROM users WHERE"]) {
       database((db) => db.exec("DELETE FROM auth_login_attempts"));
       const before = state();

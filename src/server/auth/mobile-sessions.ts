@@ -107,10 +107,20 @@ function forUpdate(database: ReadDatabase, lock: boolean): string {
   return lock && database.dialect === "mysql" ? " FOR UPDATE" : "";
 }
 
+async function sessionPasswordMatches(database: ReadDatabase, row: Record<string, unknown>, password: unknown, lock: boolean): Promise<boolean> {
+  if (row.auth_method === "password") return row.social_identity_id === null && passwordMatches(password, row.password_fingerprint);
+  if (row.auth_method !== "social" || typeof row.social_identity_id !== "string" ||
+      !uuidPattern.test(row.social_identity_id) || row.social_identity_id.length !== 36) return false;
+  const [identity] = await database.all(`SELECT CAST(user_id AS CHAR) AS user_id FROM auth_social_identities
+    WHERE id=? LIMIT 1${forUpdate(database, lock)}`, [row.social_identity_id]);
+  if (!identity || identity.user_id !== row.user_id || typeof password !== "string") return false;
+  return equalDigest(row.password_fingerprint, hash(password));
+}
+
 async function familyForAccess(database: ReadDatabase, identity: SanctumIdentity, lock: boolean) {
   const [row] = await database.all(`SELECT s.id, CAST(s.user_id AS CHAR) AS user_id,
     s.refresh_hash,s.password_fingerprint,s.abilities,s.expires_at,s.revoked_at,
-    s.created_at,s.updated_at,s.window_started_at,s.refresh_attempts,
+    s.created_at,s.updated_at,s.window_started_at,s.refresh_attempts,s.auth_method,s.social_identity_id,
     CAST(p.tokenable_id AS CHAR) AS access_owner, p.tokenable_type AS access_owner_type
     FROM auth_session_access_tokens b
     LEFT JOIN auth_refresh_sessions s ON s.id=b.session_id
@@ -142,19 +152,26 @@ function accessExpiry(now: Date, deadline: string, seconds: number): string {
   return `${whole}.${fraction.padEnd(6, "0")}`;
 }
 
-export async function createMobileSession(database: WriteDatabase, userId: string, passwordHash: string, now: Date) {
+export async function createMobileSession(database: WriteDatabase, userId: string, passwordHash: string, now: Date, socialIdentityId?: string) {
   const time = sqlAuthTime(now);
   const accessSeconds = accessTtl();
   const refreshSeconds = refreshTtl(accessSeconds);
-  if (typeof passwordHash !== "string" || passwordHash === "") throw new UnauthenticatedError();
+  if (typeof passwordHash !== "string" || (passwordHash === "" && socialIdentityId === undefined)) throw new UnauthenticatedError();
   const owner = databaseId(database, userId);
+  if (socialIdentityId !== undefined) {
+    if (typeof socialIdentityId !== "string" || socialIdentityId.length !== 36 || !uuidPattern.test(socialIdentityId)) throw new UnauthenticatedError();
+    const [identity] = await database.all(`SELECT CAST(user_id AS CHAR) AS user_id FROM auth_social_identities
+      WHERE id=? LIMIT 1${forUpdate(database, true)}`, [socialIdentityId]);
+    if (!identity || identity.user_id !== userId) throw new UnauthenticatedError();
+  }
   const id = randomUUID();
   const refreshToken = `r1.${id}.${randomBytes(32).toString("hex")}`;
   const expiresAt = sqlAuthTime(new Date(now.getTime() + refreshSeconds * 1000));
   await database.run(`INSERT INTO auth_refresh_sessions
-    (id,user_id,refresh_hash,password_fingerprint,abilities,expires_at,revoked_at,created_at,updated_at,window_started_at,refresh_attempts)
-    VALUES (?,?,?,?,?,?,NULL,?,?,?,0)`,
-  [id, owner, hash(refreshToken), hash(passwordHash), JSON.stringify(["*"]), expiresAt, time, time, time]);
+    (id,user_id,refresh_hash,password_fingerprint,abilities,expires_at,revoked_at,created_at,updated_at,window_started_at,refresh_attempts,auth_method,social_identity_id)
+    VALUES (?,?,?,?,?,?,NULL,?,?,?,0,?,?)`,
+  [id, owner, hash(refreshToken), hash(passwordHash), JSON.stringify(["*"]), expiresAt, time, time, time,
+    socialIdentityId === undefined ? "password" : "social", socialIdentityId ?? null]);
   const issued = await issueAccess(database, userId, id, ["*"], accessExpiry(now, expiresAt, accessSeconds), now);
   return { ...issued, refreshToken };
 }
@@ -202,7 +219,7 @@ export async function validateManagedAccess(database: ReadDatabase, identity: Sa
   if (!row || !owned(row, identity)) return false;
   sessionId(row.id);
   const claims = abilities(row.abilities);
-  if (!active(row, time) || !passwordMatches(user.password, row.password_fingerprint)) return false;
+  if (!active(row, time) || !await sessionPasswordMatches(database, row, user.password, lock)) return false;
   return identity.abilities.every((ability) => claims.includes("*") || claims.includes(ability));
 }
 
@@ -224,7 +241,7 @@ export async function refreshMobileSession(refreshToken: string, now = new Date(
   refreshTtl(accessSeconds);
   const expectedHash = hash(refreshToken);
   return withWriteDatabase(async (database) => {
-    const [observed] = await database.all(`SELECT CAST(user_id AS CHAR) AS user_id,refresh_hash
+    const [observed] = await database.all(`SELECT CAST(user_id AS CHAR) AS user_id,refresh_hash,auth_method,social_identity_id
       FROM auth_refresh_sessions WHERE id=? LIMIT 1`, [id]);
     // Do not let an incorrect secret acquire a victim account's row lock.
     if (!observed || !equalDigest(observed.refresh_hash, expectedHash)) throw new UnauthenticatedError();
@@ -233,12 +250,12 @@ export async function refreshMobileSession(refreshToken: string, now = new Date(
     if (!user) throw new UnauthenticatedError();
     const [row] = await database.all(`SELECT s.id,CAST(s.user_id AS CHAR) AS user_id,
       s.refresh_hash,s.password_fingerprint,s.abilities,s.expires_at,s.revoked_at,
-      s.created_at,s.updated_at,s.window_started_at,s.refresh_attempts
+      s.created_at,s.updated_at,s.window_started_at,s.refresh_attempts,s.auth_method,s.social_identity_id
       FROM auth_refresh_sessions s WHERE s.id=? LIMIT 1${forUpdate(database, true)}`, [id]);
     if (!row || row.user_id !== observed.user_id || !equalDigest(row.refresh_hash, expectedHash)) throw new UnauthenticatedError();
     sessionId(row.id);
     const claims = abilities(row.abilities);
-    if (!active(row, nowMicros) || !passwordMatches(user.password, row.password_fingerprint)) throw new UnauthenticatedError();
+    if (!active(row, nowMicros) || !await sessionPasswordMatches(database, row, user.password, true)) throw new UnauthenticatedError();
     const started = timestamp(row.window_started_at);
     if (typeof row.refresh_attempts !== "number" || !Number.isInteger(row.refresh_attempts) ||
         row.refresh_attempts < 0 || row.refresh_attempts > 30) return storageError();

@@ -17,11 +17,19 @@ import sixth from "../migrations/mysql/006-profile-personality-traits.json" with
 import seventh from "../migrations/mysql/007-profile-photos.json" with { type: "json" };
 import eighth from "../migrations/mysql/008-password-recovery.json" with { type: "json" };
 import ninth from "../migrations/mysql/009-account-deletion.json" with { type: "json" };
+import tenth from "../migrations/mysql/010-social-auth.json" with { type: "json" };
 import references from "../tests/fixtures/public-references.json" with { type: "json" };
 import accounts from "../tests/fixtures/auth-me.json" with { type: "json" };
 import passwords from "../tests/fixtures/php-passwords.json" with { type: "json" };
 
-export async function createAuthHttpFixture() {
+export async function createAuthHttpFixture({ socialJwksOrigin } = {}) {
+  if (socialJwksOrigin !== undefined) {
+    const origin = new URL(socialJwksOrigin);
+    if (origin.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname) ||
+        origin.origin !== socialJwksOrigin || origin.username || origin.password) {
+      throw new Error("Social JWKS fixture requires a loopback HTTP origin");
+    }
+  }
   const root = fileURLToPath(new URL("../", import.meta.url));
   // Next's cached initial environment must not overwrite a Vitest caller's configuration.
   const explicit = { ...process.env };
@@ -70,10 +78,14 @@ export async function createAuthHttpFixture() {
 
   async function startServer() {
     let failed = false;
-    child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+    const env = { ...process.env, NODE_ENV: "production", DB_DATABASE: database, APP_URL: base, ACCOUNT_DELETION_ENABLED: "true" };
+    delete env.SOCIAL_JWKS_FIXTURE_ORIGIN;
+    const imports = socialJwksOrigin === undefined ? [] : ["--import", new URL("../tests/support/social-fetch-preload.mjs", import.meta.url).href];
+    if (socialJwksOrigin !== undefined) env.SOCIAL_JWKS_FIXTURE_ORIGIN = socialJwksOrigin;
+    child = spawn(process.execPath, [...imports, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], {
       cwd: root,
       stdio: "ignore",
-      env: { ...process.env, NODE_ENV: "production", DB_DATABASE: database, APP_URL: base, ACCOUNT_DELETION_ENABLED: "true" },
+      env,
     });
     child.on("error", () => { failed = true; });
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -121,7 +133,7 @@ export async function createAuthHttpFixture() {
     await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
     created = true;
     await admin.query(`USE \`${database}\``);
-    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth, ...sixth, ...seventh, ...eighth, ...ninth]) await admin.query(sql);
+    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth, ...sixth, ...seventh, ...eighth, ...ninth, ...tenth]) await admin.query(sql);
     schemaReady = true;
     await admin.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
     for (const sql of [...references.data, ...accounts.data]) await admin.query(sql);

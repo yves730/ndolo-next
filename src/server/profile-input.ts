@@ -43,21 +43,30 @@ export async function parseProfileInput(request: Request, now = new Date()): Pro
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (reader) while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maximumBytes) {
-        await reader.cancel().catch(() => {});
-        throw new ProfileInputError(413, { message: "Request body too large" });
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        void reader?.cancel().catch(() => {});
+        reject(new ProfileInputError(400, { message: "Malformed JSON" }));
+      }, 5000);
+    });
+    await Promise.race([timeout, (async () => {
+      if (reader) while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maximumBytes) {
+          void reader.cancel().catch(() => {});
+          throw new ProfileInputError(413, { message: "Request body too large" });
+        }
+        chunks.push(value);
       }
-      chunks.push(value);
-    }
+    })()]);
   } catch (error) {
     if (error instanceof ProfileInputError) throw error;
     throw new ProfileInputError(400, { message: "Malformed JSON" });
-  } finally { reader?.releaseLock(); }
+  } finally { clearTimeout(timer); reader?.releaseLock(); }
   let body: unknown;
   try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size))); }
   catch { throw new ProfileInputError(400, { message: "Malformed JSON" }); }

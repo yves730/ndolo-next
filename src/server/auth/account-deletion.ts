@@ -38,6 +38,11 @@ export async function deleteOwnAccount(credential: string, input: AccountDeletio
       if (!user || user.password !== observed.password) wrongPassword();
       if (typeof user.email !== "string") throw new Error("Invalid deletion account storage");
       await assertAccountDeletionSchema(db);
+      // Corrupt cross-owner links must not let identity deletion cascade into a peer's family.
+      const foreignFamilies = await db.all(`SELECT s.id FROM auth_refresh_sessions s
+        JOIN auth_social_identities i ON i.id=s.social_identity_id
+        WHERE i.user_id=? AND s.user_id<>? LIMIT 1${lock}`, [owner, owner]);
+      if (foreignFamilies.length) throw new Error("Account deletion is unavailable");
       const profiles = await db.all<{ id: string }>(`SELECT CAST(id AS CHAR) AS id FROM profiles WHERE user_id=? ORDER BY id${lock}`, [owner]);
       const photos = await db.all<{ path: string; thumbnail_path: string | null }>(`SELECT f.path,f.thumbnail_path
         FROM profile_photos f JOIN profiles p ON p.id=f.profile_id WHERE p.user_id=? ORDER BY f.id${lock}`, [owner]);
@@ -57,12 +62,13 @@ export async function deleteOwnAccount(credential: string, input: AccountDeletio
       await db.run("DELETE FROM profiles WHERE user_id=?", [owner]);
       await db.run("DELETE FROM personal_access_tokens WHERE tokenable_type=? AND tokenable_id=?", ["Modules\\Core\\Models\\User", owner]);
       await db.run("DELETE FROM auth_refresh_sessions WHERE user_id=?", [owner]);
+      await db.run("DELETE FROM auth_social_identities WHERE user_id=?", [owner]);
       await db.run("DELETE FROM auth_password_resets WHERE user_id=?", [owner]);
       await db.run("DELETE FROM auth_registration_operations WHERE user_id=?", [owner]);
       await db.run("DELETE FROM profile_photo_operations WHERE user_id=?", [owner]);
       // Email subjects are shared across case variants and in-flight requests; retain their rate budgets.
       const buckets = [
-        ...["password-change", "account-delete"].map((scope) => authSubjectBucket(scope, identity.userId)),
+        ...["password-change", "account-delete", "social-link"].map((scope) => authSubjectBucket(scope, identity.userId)),
         ...proofs.map((proof) => authSubjectBucket("password-reset", proof.id)),
       ];
       await db.run(`DELETE FROM auth_login_attempts WHERE bucket IN (${buckets.map(() => "?").join(",")})`, buckets);

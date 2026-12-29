@@ -12,6 +12,7 @@ import migration006 from "../../migrations/mysql/006-profile-personality-traits.
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
+import migration010 from "../../migrations/mysql/010-social-auth.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 import { sessionEmail, sessionPassword, sessionHash, sessionNow } from "../support/session-fixture";
@@ -88,7 +89,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009]) await admin.query(statement);
+  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009, ...migration010]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -104,7 +105,7 @@ beforeEach(async () => {
     MAIL_FROM_ADDRESS: "fixture@example.invalid", PASSWORD_RESET_URL: "http://127.0.0.1/reset",
   })) vi.stubEnv(key, value);
   for (const key of ["DB_URL", "PUBLIC_STORAGE_URL", "SANCTUM_TOKEN_PREFIX", "AUTH_ACCESS_TTL_SECONDS", "AUTH_REFRESH_TTL_SECONDS", "MAIL_USERNAME", "MAIL_PASSWORD"]) vi.stubEnv(key, undefined);
-  for (const table of ["auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
+  for (const table of ["auth_social_identities", "auth_social_challenges", "auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
     await admin!.query(`DELETE FROM \`${table}\``);
   }
   await admin!.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");

@@ -184,4 +184,15 @@ pas de politique financiere ou de legal hold improvisee. Pas d'appel suppression
 dans le mobile audite ; le test emploie ses services pour verifier les refus
 apres suppression, pas un ecran absent. Voir account-deletion.md.
 
+Social : POST /auth/social-login et aliases /auth/google|apple avec challenge
+serveur et ID token OIDC obligatoires. Generic data imbrique, aliases racine
+pour les futurs appels compatibles aux lectures des helpers. L'ancien token
+Socialite opaque n'est pas silencieusement accepte. Lookup provider/sub, collision
+email refusee sans liaison explicite et password local ; aucun profil fictif.
+POST /profile permet l'onboarding explicite d'un compte sans profil. Tests HTTP
+positifs via JWKS de fixtures et Postman ; helpers mobiles sans arguments refuses,
+boutons commentes et front non branche. Ni authentification fournisseur reelle
+ni reauth sociale passwordless pour suppression/second provider validees.
+Voir social-auth.md. Suite : profils publics/confidentialite.
+
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

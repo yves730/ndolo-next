@@ -54,6 +54,8 @@ async function jsonBody(request: Request): Promise<unknown> {
   catch { throw new PasswordInputError(400, { message: "Malformed JSON" }); }
 }
 
+export { jsonBody as readAuthJson };
+
 function validate<T extends { password?: string; password_confirmation?: string }>(schema: z.ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw);
   if (!result.success) {

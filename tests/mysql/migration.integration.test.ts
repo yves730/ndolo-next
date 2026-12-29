@@ -16,6 +16,8 @@ import profileUpdateMigration from "../../migrations/mysql/006-profile-personali
 import profilePhotosMigration from "../../migrations/mysql/007-profile-photos.json";
 import passwordRecoveryMigration from "../../migrations/mysql/008-password-recovery.json";
 import accountDeletionMigration from "../../migrations/mysql/009-account-deletion.json";
+import socialMigration from "../../migrations/mysql/010-social-auth.json";
+import socialFixture from "../fixtures/social-auth-schema.json";
 import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
 import lookups from "../../contracts/lookup-responses.schema.json";
@@ -93,7 +95,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration, ...passwordRecoveryMigration, ...accountDeletionMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration, ...passwordRecoveryMigration, ...accountDeletionMigration, ...socialMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -112,7 +114,7 @@ beforeEach(async () => {
   vi.stubEnv("APP_URL", "http://localhost:3000");
   vi.stubEnv("PUBLIC_STORAGE_URL", undefined);
   vi.stubEnv("SANCTUM_TOKEN_PREFIX", undefined);
-  for (const table of ["auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
+  for (const table of ["auth_social_identities", "auth_social_challenges", "auth_account_deletions", "auth_password_mail", "auth_password_resets", "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos", "interest_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations", "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) {
     await admin!.query(`DELETE FROM \`${table}\``);
   }
   // A previous test intentionally reaches unsigned BIGINT max; reset only our empty test tables.
@@ -315,7 +317,7 @@ describe("Complete auth/me on MariaDB/MySQL", () => {
         phone_verification_code TEXT,push_token TEXT);
         CREATE TABLE personal_access_tokens (id INTEGER PRIMARY KEY,tokenable_type TEXT,tokenable_id INTEGER,
         name TEXT,token TEXT,abilities TEXT,last_used_at TEXT,expires_at TEXT,created_at TEXT,updated_at TEXT)`);
-      for (const statement of [...mobileFixture.schema, ...authMeFixture.sqliteSchema, ...authMeFixture.data]) sqlite.exec(statement);
+      for (const statement of [...mobileFixture.schema, ...socialFixture.schema, ...authMeFixture.sqliteSchema, ...authMeFixture.data]) sqlite.exec(statement);
       sqlite.prepare(`INSERT INTO personal_access_tokens
         (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
         VALUES (101,?,501,'auth_token',?,'["*"]','2026-01-01 00:00:00')`)

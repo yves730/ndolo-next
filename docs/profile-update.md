@@ -37,7 +37,8 @@ Aliases contradictoires refuses. Pas de conversion generique camelCase/snake_cas
   inconnus : 422, jamais un succes silencieux. Les ecrans actifs envoient profession_id
   et location_display ; aucun catalogue locationId n'est etabli.
 
-JSON uniquement, corps borne a 64 KiB meme sans Content-Length. Erreurs 400/413/415,
+JSON uniquement, corps borne a 64 KiB meme sans Content-Length, avec delai absolu
+de lecture de cinq secondes depuis le lot social. Erreurs 400/413/415,
 validation 422 avec errors, Bearer invalide 401, profil absent/supprime 404,
 indisponibilite technique 503 sans detail interne. Reponses privees non cacheables.
 Scalaires, pivots, projection et activite compte/jeton sont dans une transaction.
@@ -75,3 +76,8 @@ Ces preuves n'executent ni Laravel ni les ecrans Expo sur appareil. Une alerte
 Vite sur expo/tsconfig.base absent peut apparaitre dans le banc de sources mobiles ;
 ce banc n'est pas un build Expo. Les reserves SMS, medias orphelins et exploitation
 du lot precedent restent valables. CRUD photos et profil public hors de ce lot.
+
+Le lot social ajoute un POST /profile explicite pour le compte authentifie sans
+profil : champs first_name,last_name,gender,date_of_birth obligatoires, 409 si
+profil deja present meme soft-delete. Validation/persistance partagees avec PUT,
+autorisation revalidee apres corps/verrou et avant commit ; voir social-auth.md.

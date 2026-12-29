@@ -475,3 +475,39 @@ La suppression reste un pilote local garde, pas un effacement production complet
 Le prochain lot reste les connexions sociales avec des justificatifs verifiables ;
 aucune authentification des stubs sans preuve. La page reset seule reste dans
 le reste a faire hors existant pour le front, sans autre ajout a cette liste.
+
+## Lot valide localement : connexions sociales
+
+- [x] Audit des stubs mobiles, contrat Laravel et discovery Google/Apple ; voir social-auth.md.
+- [x] Nonces/proofs verifies, identites et liaison explicite, sessions sociales.
+- [x] Onboarding authentifie explicite et garde de suppression adaptee.
+- [x] Tests signatures/JWKS, SQL/concurrence et API HTTP verifies.
+- [x] Relecture et documentation terminees ; lot pret a publier.
+
+### Resultats et limites
+
+- OIDC RS256 via jose et URLs JWKS fixes ; issuer/aud/azp/exp/iat/sub/nonce
+  verifies. Nonce serveur cinq minutes, hash seul, consommation atomique.
+- Pas de liaison par email : collision 409 puis liaison explicite avec Bearer,
+  password local et nouvelle preuve. Identites uniques par fournisseur/subject.
+- Sessions sociales liees a une identite vivante et au fingerprint du password,
+  y compris sentinelle vide en mode social seulement. Refresh/logout existants
+  conserves ; suppression locale et sa garde mises a jour pour 010.
+- Nouveau compte sans profil fictif : profile:null et POST /profile explicite
+  pour informations obligatoires, aucun profil verifie par simple social-login.
+- npm run check : lint/typage, 1597 tests standards et build reussis.
+- npm run test:mysql : 205 passes, 1 ignore (ancien symlink fichier Windows).
+- Suite HTTP sociale complete : 21 tests passes, dont 2 simulations Postman
+  reelles du verificateur pour Google/Apple, events request controles.
+- npm run test:mobile-contract : 7 parcours passes ; nouveau test NEGATIF des
+  helpers sans proof avec/sans Bearer. Aucun mobile modifie ni succes OAuth UI.
+- npm run test:auth:http, migration 010 et relance 001-010/seed verifies. Audit
+  npm sans vulnerabilite signalee. Relecture/expiration POST onboarding corrigee.
+- Clients OAuth reels, SDK/consentements/nonce et UI sociale non configures ni
+  valides. Reauth sociale pour lier/supprimer les comptes sans password local
+  encore a qualifier avant activation. Aucun JWT de vrai utilisateur utilise.
+- Garde data ajoutee contre les cascades d'identites vers des familles de pairs,
+  rejet d'une identite inattendue sur un mode password ; regressions SQLite/MySQL.
+
+Prochain lot : profils publics et confidentialite. La liste hors existant reste
+strictement limitee a la page web de reset demandee, sans autres ajouts.

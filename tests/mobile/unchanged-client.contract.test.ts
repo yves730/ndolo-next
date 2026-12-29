@@ -16,6 +16,8 @@ type MobileAuthService = {
   logout(): Promise<void>;
   forgotPassword(email: string): Promise<void>;
   resetPassword(token: string, password: string): Promise<void>;
+  loginWithGoogle(): Promise<unknown>;
+  loginWithApple(): Promise<unknown>;
   register(input: Record<string, unknown>): Promise<Pair & {
     user: { id: number; email_verified_at: null };
     profile: { id: number; firstName: string; isVerified: boolean; locationDisplay: string; photos: { url: string }[] };
@@ -364,5 +366,25 @@ it("deletes with the historical web payload and revokes credentials used by the 
   })).rejects.toMatchObject({ response: { status: 401 } });
   await service.login({ email: fixture.email, password: fixture.password });
   expect((await profileService.getProfile()).id).toBe(801);
+  await service.logout();
+});
+
+it("refuses the unchanged bodyless social helper stubs without creating users or credentials", async () => {
+  const [before] = await fixture.admin.execute("SELECT COUNT(*) AS users FROM users");
+  for (const login of [() => service.loginWithGoogle(), () => service.loginWithApple()]) {
+    const failure = await login().then(() => null, (error: { statusCode?: number }) => error.statusCode);
+    expect([400, 422]).toContain(failure);
+  }
+  expect(await client.tokenManager.getToken()).toBeNull();
+  expect(await client.tokenManager.getRefreshToken()).toBeNull();
+  const [after] = await fixture.admin.execute("SELECT COUNT(*) AS users FROM users");
+  expect(after).toEqual(before);
+  const existing = await service.login({ email: fixture.email, password: fixture.password });
+  for (const login of [() => service.loginWithGoogle(), () => service.loginWithApple()]) {
+    const failure = await login().then(() => null, (error: { statusCode?: number }) => error.statusCode);
+    expect([400, 422]).toContain(failure);
+  }
+  expect(await client.tokenManager.getToken()).toBe(existing.token);
+  expect(await client.tokenManager.getRefreshToken()).toBe(existing.refreshToken);
   await service.logout();
 });

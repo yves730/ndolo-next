@@ -1,0 +1,9 @@
+{
+  "description": "Additive SQLite counterpart of MySQL migration 010. Anonymous challenges have no account ownership; social session families cascade on identity deletion.",
+  "schema": [
+    "CREATE TABLE auth_social_identities (id TEXT COLLATE BINARY NOT NULL PRIMARY KEY, provider TEXT COLLATE BINARY NOT NULL, subject TEXT COLLATE BINARY NOT NULL, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE, created_at TEXT NOT NULL, UNIQUE (provider, subject), UNIQUE (user_id, provider))",
+    "CREATE TABLE auth_social_challenges (id TEXT COLLATE BINARY NOT NULL PRIMARY KEY, provider TEXT COLLATE BINARY NOT NULL, nonce_hash TEXT COLLATE BINARY NOT NULL UNIQUE, expires_at TEXT NOT NULL, consumed_at TEXT, created_at TEXT NOT NULL)",
+    "ALTER TABLE auth_refresh_sessions ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'password'",
+    "ALTER TABLE auth_refresh_sessions ADD COLUMN social_identity_id TEXT COLLATE BINARY REFERENCES auth_social_identities (id) ON DELETE CASCADE"
+  ]
+}

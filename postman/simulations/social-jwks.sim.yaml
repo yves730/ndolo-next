@@ -1,0 +1,11 @@
+simulation: social-jwks
+routing: path
+mocks:
+  - name: social-google
+    routeKey: google
+    origin: www.googleapis.com
+    path: postman/mocks/social-google
+  - name: social-apple
+    routeKey: apple
+    origin: appleid.apple.com
+    path: postman/mocks/social-apple

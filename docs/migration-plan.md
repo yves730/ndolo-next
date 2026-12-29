@@ -338,6 +338,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Reconciliation locale hors ligne des anciens medias testee sur fixtures isolees, dry-run par defaut.
 - [x] Changement/reset et revocations atomiques Next, queue chiffree et SMTP loopback verifies avec les helpers mobiles inchanges.
 - [x] Suppression authentifiee du graphe pilote, garde de schema et medias apres commit verifies sur SQLite/MariaDB/HTTP ; production desactivee.
+- [x] Backend OIDC Google/Apple, nonces/identites/liaison explicite et sessions sociales verifies avec JWKS locaux et Postman ; pas de login fournisseur reel.
+- [x] POST profil authentifie sans donnees fictives, obligatoire avant les medias pour un nouveau compte social sans profil.
 - [ ] Ajout front demande, absent des sources : page web reset accessible depuis l'email (seul element de reste-a-faire-hors-existant.md).
 - [ ] Ecrans forgot/reset branches, destination du lien et livraison email/worker production valides ; transition du broker/cookies Laravel qualifiee.
 - [ ] SMS reel, bienvenue asynchrone et reconciliation durable des medias apres crash valides avant production.

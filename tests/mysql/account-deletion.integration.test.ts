@@ -15,6 +15,7 @@ import migration006 from "../../migrations/mysql/006-profile-personality-traits.
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
+import migration010 from "../../migrations/mysql/010-social-auth.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 import { sessionEmail, sessionHash, sessionPassword } from "../support/session-fixture";
@@ -47,9 +48,9 @@ const root = resolve(process.cwd(), "var", "uploads");
 const preparations: Awaited<ReturnType<typeof images.prepareRegistrationPhotos>>[] = [];
 const tables = ["users", "profiles", "profile_photos", "interest_profile", "personality_trait_profile", "personal_access_tokens",
   "auth_refresh_sessions", "auth_session_access_tokens", "auth_password_resets", "auth_password_mail",
-  "auth_registration_operations", "profile_photo_operations", "profile_photo_cleanup", "auth_account_deletions"];
+  "auth_registration_operations", "profile_photo_operations", "profile_photo_cleanup", "auth_account_deletions", "auth_social_identities"];
 const sharedTables = ["profile_locations", "interests", "personality_traits", "professions", "denominations", "churches",
-  "church_practices", "denomination_practices", "settings", "auth_phone_challenges"];
+  "church_practices", "denomination_practices", "settings", "auth_phone_challenges", "auth_social_challenges"];
 let admin: Connection | undefined;
 let created = false;
 let now: Date;
@@ -101,7 +102,7 @@ beforeAll(async () => {
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
   for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005,
-    ...migration006, ...migration007, ...migration008, ...migration009]) await admin.query(sql);
+    ...migration006, ...migration007, ...migration008, ...migration009, ...migration010]) await admin.query(sql);
   png = (await sharp({ create: { width: 32, height: 32, channels: 3, background: "#2468ac" } }).png().toBuffer()).toString("base64");
 });
 afterAll(async () => {
@@ -116,7 +117,7 @@ beforeEach(async () => {
     MAIL_MAILER: "smtp", MAIL_HOST: "127.0.0.1", MAIL_PORT: "2525", MAIL_ENCRYPTION: "none", MAIL_FROM_ADDRESS: "fixture@example.invalid",
     PASSWORD_RESET_URL: "http://127.0.0.1/reset" })) vi.stubEnv(key, value);
   for (const key of ["DB_URL", "PUBLIC_STORAGE_URL", "SANCTUM_TOKEN_PREFIX", "AUTH_ACCESS_TTL_SECONDS", "AUTH_REFRESH_TTL_SECONDS", "MAIL_USERNAME", "MAIL_PASSWORD"]) vi.stubEnv(key, undefined);
-  for (const table of ["auth_account_deletions", "auth_password_mail", "auth_password_resets", "auth_registration_operations", "auth_phone_challenges",
+  for (const table of ["auth_social_identities", "auth_social_challenges", "auth_account_deletions", "auth_password_mail", "auth_password_resets", "auth_registration_operations", "auth_phone_challenges",
     "profile_photo_cleanup", "profile_photo_operations", "auth_session_access_tokens", "auth_refresh_sessions", "auth_login_attempts", "profile_photos",
     "interest_profile", "personality_trait_profile", "settings", "denomination_practices", "churches", "profiles", "profile_locations",
     "church_practices", "denominations", "interests", "personality_traits", "professions", "personal_access_tokens", "users"]) await admin!.query(`DELETE FROM \`${table}\``);
@@ -195,6 +196,30 @@ describe("own account deletion on isolated migrated MariaDB/MySQL", () => {
     expect((await DELETE(request())).status).toBe(401);
   });
 
+  it.each(["password", "social", "unknown"])("refuses cross-owner identity cascades even for a %s family", async (mode) => {
+    const paths = await media();
+    const identityId = randomUUID();
+    await admin!.execute("INSERT INTO auth_social_identities (id,provider,subject,user_id,created_at) VALUES (?,'google','own-subject',501,?)",
+      [identityId, sqlAuthTime(now)]);
+    const peer = await storage.withWriteDatabase((db) => createMobileSession(db, "702", sessionHash, now));
+    await admin!.execute("UPDATE auth_refresh_sessions SET auth_method=?,social_identity_id=? WHERE id=?",
+      [mode, identityId, peer.refreshToken.split(".")[1]]);
+    const before = await state();
+    const shared = await state(sharedTables);
+    const realWrite = storage.withWriteDatabase;
+    const writes: string[] = [];
+    vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async run(sql, params) { writes.push(sql); return db.run(sql, params); },
+    }), isolation));
+    const response = await DELETE(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+    expect(writes.some((sql) => /^(DELETE|INSERT INTO profile_photo_cleanup|INSERT INTO auth_account_deletions)/.test(sql))).toBe(false);
+    expect(await state()).toEqual(before);
+    expect(await state(sharedTables)).toEqual(shared);
+    await files(paths, true);
+  });
+
   it("refuses unknown domains, extra erased columns, triggers and legacy media without partial erasure", async () => {
     const paths = await media();
     for (const [setup, cleanup] of [
@@ -245,7 +270,7 @@ describe("own account deletion on isolated migrated MariaDB/MySQL", () => {
     const { paths } = await graph();
     const realWrite = storage.withWriteDatabase;
     for (const target of ["INSERT INTO profile_photo_cleanup", ...["interest_profile", "personality_trait_profile", "profile_photos", "profiles",
-      "personal_access_tokens", "auth_refresh_sessions", "auth_password_resets", "auth_registration_operations", "profile_photo_operations", "auth_login_attempts"].map((table) => `DELETE FROM ${table} WHERE`),
+      "personal_access_tokens", "auth_refresh_sessions", "auth_social_identities", "auth_password_resets", "auth_registration_operations", "profile_photo_operations", "auth_login_attempts"].map((table) => `DELETE FROM ${table} WHERE`),
       "INSERT INTO auth_account_deletions", "DELETE FROM users WHERE"]) {
       await admin!.query("DELETE FROM auth_login_attempts");
       const before = await state();

@@ -23,6 +23,8 @@
     "test:mysql": "vitest run --config vitest.mysql.config.ts",
     "test:auth:http": "node scripts/smoke-auth-me.mjs",
     "test:mobile-contract": "vitest run --config vitest.mobile.config.ts",
+    "test:social": "vitest run --config vitest.social.config.ts",
+    "test:social:postman": "vitest run --config vitest.social.config.ts -t \"Postman JWKS\"",
     "check": "npm run lint && npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
@@ -30,6 +32,7 @@
     "argon2": "0.45.3",
     "bcrypt": "6.0.0",
     "better-sqlite3": "13.2.0",
+    "jose": "6.3.1",
     "libphonenumber-js": "1.13.19",
     "mysql2": "3.27.0",
     "next": "16.5.3",

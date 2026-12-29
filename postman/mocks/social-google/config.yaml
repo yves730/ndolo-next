@@ -1,0 +1,5 @@
+version: 1
+name: social-google
+origin: www.googleapis.com
+interceptRequests: true
+mockSrc: default.js

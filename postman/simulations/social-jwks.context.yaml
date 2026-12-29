@@ -1,0 +1,30 @@
+purpose:
+  stands_in_for: Public Google and Apple OIDC JWKS endpoints only, not OAuth consent or mobile UI.
+  unblocks: Optional isolated HTTP verifier tests using ephemeral RSA public keys from the existing signing fixture.
+assumptions:
+  - id: public-fixed-jwks
+    status: supported
+    claim: The application fetches the two fixed public JWKS URLs without user authorization.
+    reason: The verifier source fixes URLs and sends only Accept; test-only Node preload maps exact URLs to loopback.
+    verification: On 2026-12-29 all 21 dedicated tests passed after the production build, including application requests for both exact public key paths with no Authorization header.
+    source: docs/social-auth.md; src/server/auth/social-provider.ts; tests/support/social-fetch-preload.mjs
+    updated_at: "2026-12-29"
+  - id: local-simulation-runtime
+    status: supported
+    claim: CLI 1.84.0 standalone simulation serves the generated public key sets for both route keys locally.
+    reason: The standalone test compared both responses with the fixture public keys and observed request events for both members, 400 with credentials and 501 outside modeled paths.
+    verification: On 2026-12-29 the standalone public JWKS surface test passed using --no-history --port auto and temporary globals. CLI advertised localhost but bound IPv4, normalized to 127.0.0.1. Owner mock search skipped because signed out. No init, push, deployment or cloud history requested.
+    source: tests/social/social-http.test.ts; postman/simulations/social-jwks.sim.yaml
+    updated_at: "2026-12-29"
+  - id: application-against-simulation
+    status: supported
+    claim: The real HTTP application accepts both providers through the standalone simulation.
+    reason: The real Next HTTP API accepted signed fixture ID tokens for both providers while its fixed JWKS requests were served by the local Postman simulation. Request events confirmed both members were used, not passthrough.
+    verification: On 2026-12-29 the complete dedicated suite passed 21 tests including both optional Postman cases. This proves local stand-in behavior only, not real Google or Apple consent or device UI.
+    source: tests/social/social-http.test.ts
+    updated_at: "2026-12-29"
+fingerprints:
+  - id: local-social-harness
+    date: "2026-12-29"
+    commit: null
+    cli: "1.84.0; dirty shared worktree; local authored mocks, not owner-published mocks"

@@ -38,6 +38,9 @@ Le [lot mots de passe](docs/password-recovery.md) ajoute changement, demande
 de recuperation et reset a usage unique, avec queue email chiffree et worker SMTP.
 La [suppression du compte](docs/account-deletion.md) traite le graphe local deja
 migre et les medias apres commit ; desactivee par defaut et bloquee en production.
+Le [lot social](docs/social-auth.md) verifie les ID tokens Google/Apple, nonces,
+identites et liaisons explicites. Les boutons/helpers du mobile restent des
+stubs sans preuve ; aucun succes social utilisateur n'est pretendu.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -60,6 +63,10 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
   `POST /api/v1/auth/reset-password` consomme une preuve, sans creer de session.
 - `DELETE /api/v1/auth/delete-account` avec {password}, pilote local explicite
   ACCOUNT_DELETION_ENABLED=true et garde du schema connu (pas de cascade inconnue).
+- `POST /api/v1/auth/social-challenge`, `/social-login`, `/social-link` et aliases
+  `/api/v1/auth/google`, `/api/v1/auth/apple` avec preuves OIDC obligatoires.
+- `POST /api/v1/profile` cree explicitement un profil completement valide pour
+  un compte authentifie sans profil ; GET/PUT ne le creent jamais implicitement.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -118,9 +125,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres suppression : 1377 tests standards et 191 tests
+Verification locale apres social : 1597 tests standards et 205 tests
 MariaDB reussis (1 cas symlink fichier ignore faute de privilege Windows), lint,
-typage et build valides. Les six tests optionnels des sources
+typage et build valides. Les sept tests optionnels des sources
 mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -175,6 +182,22 @@ Le sixieme reprend le payload web de suppression, controle SQL/medias/jobs et
 le refus des credentials par le client existant apres redemarrage. Aucun ecran
 suppression mobile n'est ajoute. Toute activation de production est bloquee :
 graphes futurs, retention/billing et anciennes sessions doivent etre qualifies.
+Le septieme refuse les helpers sociaux sans preuve, meme avec un Bearer valide,
+sans creer un compte ni remplacer les credentials. Les tests sociaux positifs
+sont separes : preuves signees de fixtures, pas un login reel Google/Apple.
+
+```sh
+npm run test:social
+```
+
+Suite HTTP opt-in : les vrais endpoints Next et MariaDB temporaires utilisent
+des JWKS locaux et des cles ephemeres. Avec SOCIAL_POSTMAN_TEST=1, deux cas
+supplementaires executent les mocks Postman locaux et confirment les requetes
+des deux membres. Passage complet observe : 21 tests. Aucun serveur/modele
+fournisseur substitue en production, pas d'override JWKS dans la configuration
+application ; seul un preload de TEST redirige les URLs fixes dans le banc.
+Client IDs OAuth reels, nonce/callback/SDK, reauth des comptes sans password et
+onboarding UI restent a qualifier avant activation. Voir social-auth.md.
 
 `npm run mail:password-resets -- --help` documente le runner email local explicite.
 Il exige recette + SMTP loopback et refuse la production ; aucun cron/livraison

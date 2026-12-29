@@ -11,6 +11,7 @@ import migration006 from "../../migrations/mysql/006-profile-personality-traits.
 import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
+import migration010 from "../../migrations/mysql/010-social-auth.json";
 import publicFixture from "../fixtures/public-references.json";
 import authFixture from "../fixtures/auth-me.json";
 
@@ -65,7 +66,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009]) await admin.query(sql);
+  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009, ...migration010]) await admin.query(sql);
   await admin.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
   for (const sql of [...publicFixture.data, ...authFixture.data]) await admin.query(sql);
   await admin.execute(`INSERT INTO personal_access_tokens (id,tokenable_type,tokenable_id,name,token,abilities,created_at)
@@ -87,6 +88,8 @@ beforeEach(async () => {
   deliver.mockReset().mockImplementation(async (destination, code) => { deliveries.push({ phone: destination, code }); });
   vi.mocked(smsDelivery).mockReset().mockReturnValue(deliver);
   await admin!.query("DELETE FROM auth_account_deletions");
+  await admin!.query("DELETE FROM auth_social_identities");
+  await admin!.query("DELETE FROM auth_social_challenges");
   await admin!.query("DELETE FROM auth_password_mail");
   await admin!.query("DELETE FROM auth_password_resets");
   await admin!.query("DELETE FROM auth_phone_challenges");

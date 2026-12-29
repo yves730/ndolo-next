@@ -1,18 +1,18 @@
-# Point de reprise - suppression du compte
+# Point de reprise - connexions sociales
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : suppression du compte sur
-graphe local connu, desactivee par defaut et bloquee en production. Contrat web
-historique {password}, aucune UI suppression mobile ajoutee. Les lots precedents
-restent valides.
+adapter le backend au mobile existant. Dernier lot : protocole OIDC Google/Apple,
+liaison explicite et sessions sociales, POST profil d'onboarding authentifie.
+Pas de frontend social branche, les helpers sans preuve restent refuses. Les
+lots precedents restent valides, suppression toujours locale/off par defaut.
 
-- npm run check : 1377 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 191 passes, 1 ignore sur 192 (privilege symlink fichier
+- npm run check : 1597 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 205 passes, 1 ignore sur 206 (privilege symlink fichier
   Windows absent). Les tests de jonctions de repertoire passent.
 - npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 6 tests avec services mobiles existants,
+- npm run test:mobile-contract : 7 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
   medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
   preferences et localisation relus en SQL et apres redemarrage du serveur.
@@ -21,11 +21,16 @@ restent valides.
   Payload de changement, helpers forgot/reset, queue MariaDB/SMTP
   loopback, reconnexion et refus des anciennes preuves/sessions. L'ecran forgot
   reste simule et le reset UI absent, sans execution Expo.
-  Nouveau : payload web de suppression, SQL/jobs/photos verifies, anciens acces,
+  Payload web de suppression, SQL/jobs/photos verifies, anciens acces,
   refresh et preuve reset refuses, credentials mobiles effaces et autre compte
   toujours utilisable apres restart. Ce n'est pas une recette d'ecran suppression.
-- Migration 009 appliquee a la recette ; 001-009 et seed public relances :
-  checksums identiques, rien rejoue. 001-008 non modifiees.
+  Nouveau : helpers Google/Apple bodyless refuses avec/sans Bearer, aucun compte
+  ou credential invente. Le parcours positif est dans la suite sociale separee.
+- Suite sociale HTTP complete : 21 passes avec SOCIAL_POSTMAN_TEST=1, dont 2 cas
+  Postman effectifs et events request pour les deux membres. JWKS locaux et
+  preuves de test signees via jose, pas de connexion reelle Google/Apple.
+- Migration 010 appliquee a la recette ; 001-010 et seed public relances :
+  checksums identiques, rien rejoue. 001-009 non modifiees.
 - Relecture : READ COMMITTED pour PUT seul evite l'ancien snapshot apres attente
   d'authentification ; tests avec barriere sur reponses/pivots, meme pour {}.
 - Relecture photos : equite des reprises apres echec, protection des repertoires
@@ -36,6 +41,10 @@ restent valides.
   pour tous comptes et lectures JSON bornees en octets/temps verifies.
 - Relecture suppression : FK entrantes inter-schema et metadata visible, colonnes
   des catalogues et budgets email partages verifies. Pilote local seulement.
+- Relecture sociale : horloge POST profil fraiche apres corps/verrous et avant
+  commit, pas de faux profil. Link borne par user et Bearer revalide sous verrou.
+  Mode password : social_identity_id doit etre NULL ; suppression refuse une reference
+  de famille tierce vers l'identite du compte, avant toute cascade.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
@@ -45,9 +54,10 @@ base de production ou donnee historique utilisee ; aucune execution UI Expo.
 **Environ 30 % de la surface API mobile identifiee**, ordre de grandeur, pas un jalon
 de preparation production. Le plan initial compte environ 66 appels mobiles et
 111 routes historiques, avec stubs et doublons : ce ne sont pas des denominateurs
-certifies. Les 22 operations ci-dessous representent approximativement un
-tiers de la surface mobile recensee, sans prouver une equivalence route a
-route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
+certifies. Les operations serveur incluent maintenant de nouveaux contrats
+(challenge/link/onboarding), pas seulement des appels mobiles existants : ne pas
+diviser leur nombre par 66 pour fabriquer un pourcentage de parite. Environ un
+tiers reste un ordre de grandeur, pas une ponderation par complexite/tests.
 
 - Quatre referentiels : professions, interets, traits de personnalite, denominations.
 - Cinq operations d'identite/session : login, logout, me, refresh, register.
@@ -56,9 +66,10 @@ route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
 - Quatre mutations photos : upload, delete, reorder et set-main.
 - Trois operations mots de passe : changement (deux alias, compte une fois), forgot et reset.
 - Suppression du compte : pilote local au format web, pas un appel mobile actif.
+- Social : challenge/login/link et creation de profil explicite (aliases non comptes).
 
 Sante et deux chemins medias exclus de ce comptage. Restent notamment
-profil public/confidentialite, extension de suppression aux domaines futurs, comptes sociaux,
+profil public/confidentialite, extension de suppression aux domaines futurs, activation sociale reelle,
 matching/moderation, messagerie/temps reel, notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
@@ -113,20 +124,26 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
   partages, OTP anonymes, placeholders non attribues et compteurs email conserves.
 - Retention financiere/moderation/messages partages, annulation des abonnements
   externes et ancien Laravel restent a qualifier avant extension/activation.
+- Client IDs OAuth publics reels, consentements/SDK nonce/callback/PKCE et parcours
+  social UI non configures/valides. Pas de substitution fournisseur en production ;
+  les URLs JWKS sont fixes et seul un preload de test isole les requetes locales.
+- Comptes purement sociaux sans password : second fournisseur et suppression
+  exigent une reauth fournisseur future, pas un bypass password. Mobile actuel
+  profile:null/onboarding incomplet : ne pas annoncer une parite UI.
 
 ## Prochain lot
 
 La page web de reset seule est consignee dans reste-a-faire-hors-existant.md,
 a construire avec le front ; aucun autre manque n'est ajoute a cette liste.
 
-Reprendre les connexions sociales avec justificatifs fournisseurs verifies ;
-ne jamais authentifier les stubs Google/Apple sans preuve. Aucun nouveau manque
-n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure,
+Reprendre les profils publics et la confidentialite : DTO distinct du profil
+prive, visibilite/activite et refus d'acces croises avant matching. Aucun nouveau
+manque n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure,
 a traiter avec le front sans annoncer un parcours utilisateur deja valide.
 Toute extension de domaine devra mettre a jour la suppression et ses politiques,
 pas simplement contourner la garde du graphe.
 
 Garder user.id et profile.id distincts ; tester acces croises et transactions
-sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-009 deja
+sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-010 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
-exposition publique. Voir account-deletion.md, password-recovery.md et profile-photos.md.
+exposition publique. Voir social-auth.md, account-deletion.md et password-recovery.md.

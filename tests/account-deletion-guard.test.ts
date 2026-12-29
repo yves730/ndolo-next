@@ -23,7 +23,7 @@ const bookkeeping: Record<string, string> = {
   __ndolo_recipe_migrations: "name TEXT PRIMARY KEY",
 };
 const preservedTables = ["professions", "interests", "personality_traits", "denominations", "church_practices",
-  "denomination_practices", "churches", "profile_locations", "settings", "auth_phone_challenges", ...Object.keys(bookkeeping)];
+  "denomination_practices", "churches", "profile_locations", "settings", "auth_phone_challenges", "auth_social_challenges", ...Object.keys(bookkeeping)];
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "ndolo-deletion-guard-"));
@@ -129,7 +129,7 @@ describe("account deletion SQLite pilot guard", () => {
 
   it.each(["users", "profiles", "profile_photos", "interest_profile", "personality_trait_profile", "personal_access_tokens",
     "auth_login_attempts", "auth_refresh_sessions", "auth_session_access_tokens", "auth_registration_operations",
-    "profile_photo_operations", "profile_photo_cleanup", "auth_password_resets", "auth_password_mail", "auth_account_deletions"])("rejects an extra erased column on %s", async (table) => {
+    "profile_photo_operations", "profile_photo_cleanup", "auth_password_resets", "auth_password_mail", "auth_account_deletions", "auth_social_identities"])("rejects an extra erased column on %s", async (table) => {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN future_billing_id TEXT`);
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
@@ -154,6 +154,8 @@ describe("account deletion SQLite pilot guard", () => {
     "ATTACH DATABASE ':memory:' AS billing",
     "PRAGMA foreign_keys = OFF",
     "DROP TABLE auth_account_deletions",
+    "DROP TABLE auth_social_challenges",
+    "ALTER TABLE auth_refresh_sessions DROP COLUMN auth_method",
     "ALTER TABLE users DROP COLUMN push_token",
   ])("fails closed for unsupported DDL: %s", async (sql) => {
     sqlite.exec(sql);
@@ -166,6 +168,16 @@ describe("account deletion SQLite pilot guard", () => {
       const rows = await all<T>(sql, params);
       return params?.[0] === "profiles" && sql.includes("pragma_foreign_key_list")
         ? rows.map((row) => row.from === "user_id" ? { ...row, on_delete: rule } : row) : rows;
+    };
+    await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+  });
+
+  it.each(["auth_social_identities", "auth_refresh_sessions"])("requires the social CASCADE edge on %s", async (table) => {
+    const all = database.all.bind(database);
+    database.all = async <T extends Row>(sql: string, params?: QueryValue[]) => {
+      const rows = await all<T>(sql, params);
+      return params?.[0] === table && sql.includes("pragma_foreign_key_list")
+        ? rows.map((row) => row.from === (table === "auth_social_identities" ? "user_id" : "social_identity_id") ? { ...row, on_delete: "SET NULL" } : row) : rows;
     };
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });

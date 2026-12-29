@@ -82,3 +82,15 @@ export function reservePasswordResetAttempt(proofId: string, now: Date) {
 export function reserveAccountDeletionAttempt(userId: string, now: Date) {
   return reserveAttempt(userId, now, "account-delete", 20, 5);
 }
+
+export function reserveSocialChallengeAttempt(provider: string, now: Date) {
+  return reserveAttempt(provider, now, "social-challenge", 20, 5);
+}
+
+export function reserveSocialLoginAttempt(challengeId: string, now: Date) {
+  return reserveAttempt(challengeId, now, "social-login", 20, 5);
+}
+
+export function reserveSocialLinkAttempt(userId: string, now: Date) {
+  return reserveAttempt(userId, now, "social-link", 20, 5);
+}
