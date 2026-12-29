@@ -200,7 +200,7 @@ export async function projectOwnProfile(
 
   const projectProfile = async (p: Row) => {
     const profileId = bindId(p.id);
-    const [denominations, professions, locations, photoRows, interestRows, mainPhotoRows] = await Promise.all([
+    const [denominations, professions, locations, photoRows, interestRows, mainPhotoRows, traitRows] = await Promise.all([
       p.denomination_id === null ? [] : database.all<Row>(
         "SELECT id, name FROM denominations WHERE id = ? AND deleted_at IS NULL LIMIT 2", [bindId(p.denomination_id)],
       ),
@@ -220,6 +220,12 @@ export async function projectOwnProfile(
       ),
       includeMainPhoto ? database.all<Row>(
         "SELECT path FROM profile_photos WHERE profile_id = ? AND is_main = 1 ORDER BY `order` LIMIT 1", [profileId],
+      ) : [],
+      includeMainPhoto ? database.all<Row>(
+        `SELECT personality_traits.id, personality_traits.label, personality_traits.emoji
+          FROM personality_traits INNER JOIN personality_trait_profile
+            ON personality_trait_profile.personality_trait_id = personality_traits.id
+          WHERE personality_trait_profile.profile_id = ? ORDER BY personality_traits.id`, [profileId],
       ) : [],
     ]);
     if (denominations.length > 1 || professions.length > 1 || locations.length > 1) return storageError();
@@ -267,6 +273,9 @@ export async function projectOwnProfile(
       relationshipGoals: json(p.relationship_goals), isActive: boolean(p.is_active) ?? storageError(), isVerified: boolean(p.is_verified) ?? storageError(),
       createdAt: timestamp(p.created_at), updatedAt: timestamp(p.updated_at),
       ...(includeMainPhoto ? {
+        personalityTraits: traitRows.map((trait) => ({
+          id: id(trait.id), label: requiredText(trait.label), emoji: requiredText(trait.emoji),
+        })),
         profileImage: mainPhotoRows.length
           ? photoUrl(mainPhotoRows[0].path, validatedBase(process.env.APP_URL ?? "http://localhost:3000"))
           : null,

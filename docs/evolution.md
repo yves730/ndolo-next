@@ -322,3 +322,39 @@ Ces valeurs ne sont ni fournies par le depot ni reclamees dans le chat.
 - Prochain lot de developpement : PUT /profile selon les appels mobiles,
   preferences/localisation, puis CRUD des photos. Aucun nouveau lot commence
   apres la publication de cette session.
+
+## Lot valide localement : modification du profil propre
+
+- [x] Appels mobiles actifs releves ; PUT partiel, alias education et localisation
+  textuelle confirmes. Aucun changement mobile ; voir profile-update.md.
+- [x] Validation et sauvegarde atomique des champs, preferences et relations.
+- [x] Migration additive du pivot des traits et projection GET/PUT coherente.
+- [x] Tests SQLite/MariaDB, concurrence, rollback et parcours mobile verifies.
+- [x] Relecture et documentation finale terminees ; publication demandee par lot.
+
+### Resultats verifies
+
+- PUT /profile persiste les edits actifs du mobile, preferences et libelle
+  localisation ; absent conserve, null efface un scalaire nullable, [] vide un pivot.
+  Les interets/traits null restent inchanges, comme la semantique source.
+- Retour complet du profil propre avec personalityTraits et profileImage ;
+  auth/me, login et register gardent leurs contrats fermes sans ces ajouts.
+- Aucun champ prive/identite/photo accepte par PUT. locationId et occupation
+  libre sont refuses plutot que sauvegardes fictivement. Le mobile actif utilise
+  profession_id et location_display ; aucun geocodage n'est invente.
+- Migration 006 appliquee sur la recette uniquement. Relance 001-006 : checksums
+  identiques, toutes ignorees ; seed public identique. 001-005 immuables.
+- npm run check : lint, typage, 752 tests standards et build reussis.
+- npm run test:mysql : 138 tests passes, dont 36 cas de mutation de profil.
+- npm run test:auth:http : parcours de session HTTP reel toujours valide.
+- npm run test:mobile-contract : 3 parcours passent avec les sources inchangees.
+  Le nouveau prouve edits, preferences/localisation, refus 422, SQL, concurrence
+  de champs disjoints et persistance apres redemarrage.
+- Relecture independante : ancien snapshot MySQL apres attente de verrou corrige
+  via READ COMMITTED pour la mutation seule. Reponses et pivots frais prouves
+  avec une barriere deterministe, meme pour une mutation sans changement.
+- Bases et fichiers de tests nettoyes, aucun acces production ni changement mobile.
+
+Prochain lot : CRUD des photos (multipart, ordre/photo principale, suppression
+et compensation). Les blocages de production du lot inscription/OTP restent
+ouverts ; ce lot n'annonce ni livraison SMS ni recette UI Expo.

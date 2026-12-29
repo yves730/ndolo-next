@@ -12,7 +12,7 @@ export type WriteDatabase = ReadDatabase & {
   run(sql: string, params?: QueryValue[]): Promise<number>;
 };
 
-async function withTransaction<T>(write: boolean, work: (database: WriteDatabase) => Promise<T>): Promise<T> {
+async function withTransaction<T>(write: boolean, work: (database: WriteDatabase) => Promise<T>, isolation: "REPEATABLE READ" | "READ COMMITTED" = "REPEATABLE READ"): Promise<T> {
   const driver = process.env.DB_CONNECTION ?? "sqlite";
   if (driver === "sqlite") {
     const database = openSqliteDatabase(!write);
@@ -42,7 +42,7 @@ async function withTransaction<T>(write: boolean, work: (database: WriteDatabase
   let inTransaction = false;
   try {
     await connection.query("SET SESSION time_zone = '+00:00'");
-    await connection.query(`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, ${write ? "READ WRITE" : "READ ONLY"}`);
+    await connection.query(`SET TRANSACTION ISOLATION LEVEL ${isolation}, ${write ? "READ WRITE" : "READ ONLY"}`);
     await connection.query(write ? "START TRANSACTION" : "START TRANSACTION WITH CONSISTENT SNAPSHOT");
     inTransaction = true;
     const result = await work({
@@ -76,6 +76,6 @@ export function withReadDatabase<T>(read: (database: ReadDatabase) => Promise<T>
   return withTransaction(false, read);
 }
 
-export function withWriteDatabase<T>(write: (database: WriteDatabase) => Promise<T>): Promise<T> {
-  return withTransaction(true, write);
+export function withWriteDatabase<T>(write: (database: WriteDatabase) => Promise<T>, isolation: "REPEATABLE READ" | "READ COMMITTED" = "REPEATABLE READ"): Promise<T> {
+  return withTransaction(true, write, isolation);
 }

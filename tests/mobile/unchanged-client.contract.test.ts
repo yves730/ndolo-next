@@ -20,16 +20,29 @@ type MobileClient = {
   default: AxiosInstance;
   tokenManager: { getToken(): Promise<string | null>; getRefreshToken(): Promise<string | null> };
 };
+type MobileProfile = {
+  id: number; firstName: string; lastName: string; bio: string | null; churchName: string | null;
+  location: unknown; locationDisplay: string; locationPrecise: boolean; photoCount: number;
+  interests: { id: number }[]; personalityTraits: { id: number }[];
+};
+type MobileProfileService = {
+  getProfile(): Promise<MobileProfile>;
+  updateProfile(data: Record<string, unknown>): Promise<MobileProfile>;
+  updatePreferences(data: Record<string, unknown>): Promise<MobileProfile>;
+  updateLocation(data: Record<string, unknown>): Promise<MobileProfile>;
+};
 
 let fixture: Awaited<ReturnType<typeof createAuthHttpFixture>>;
 let client: MobileClient;
 let service: MobileAuthService;
+let profileService: MobileProfileService;
 let globalGuard: number | undefined;
 
 beforeAll(async () => {
   const authFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/auth/authService.ts", import.meta.url));
   const clientFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/api/client.ts", import.meta.url));
-  if (!existsSync(authFile) || !existsSync(clientFile)) throw new Error("The unchanged sibling Ndolo-Mobile checkout is required for this opt-in test");
+  const profileFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/profile/profileService.ts", import.meta.url));
+  if (![authFile, clientFile, profileFile].every(existsSync)) throw new Error("The unchanged sibling Ndolo-Mobile checkout is required for this opt-in test");
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -38,6 +51,7 @@ beforeAll(async () => {
   vi.stubEnv("EXPO_PUBLIC_API_URL", `${fixture.base}/api/v1`);
   client = await vi.importActual<MobileClient>(clientFile);
   service = (await vi.importActual<{ default: MobileAuthService }>(authFile)).default;
+  profileService = (await vi.importActual<{ default: MobileProfileService }>(profileFile)).default;
   expect(client.default.defaults.baseURL).toBe(`${fixture.base}/api/v1`);
   const guard = (config: InternalAxiosRequestConfig) => {
     if (new URL(config.url ?? "", config.baseURL ?? fixture.base).origin !== fixture.base) {
@@ -131,5 +145,57 @@ it("serves the unchanged register service with the actual onboarding payload and
   const relogged = await service.login({ email: "mobile-registration@example.invalid", password: "Synthetic-Registration-Only!" });
   expect(relogged.token).toContain("|");
   expect((await client.default.get("/profile")).data.data.id).toBe(registered.profile.id);
+  await service.logout();
+});
+
+it("persists unchanged mobile profile edits, preferences and location through restart", async () => {
+  await service.login({ email: fixture.email, password: fixture.password });
+  const initial = await profileService.getProfile();
+  expect(initial.id).toBe(801);
+  await fixture.admin.execute("INSERT INTO professions (id,name) VALUES (43,'Synthetic teacher')");
+  const edits: [Record<string, unknown>, Record<string, unknown>][] = [
+    [{ firstName: "Diane" }, { firstName: "Diane" }],
+    [{ lastName: "Fixture" }, { lastName: "Fixture" }],
+    [{ bio: "Mobile updated bio" }, { bio: "Mobile updated bio" }],
+    [{ dateOfBirth: "1994-06-15" }, { dateOfBirth: "1994-06-15T00:00:00.000000Z" }],
+    [{ height: "172" }, { height: 172 }],
+    [{ education: "master" }, { educationLevel: "master" }],
+    [{ faithLevel: "leader" }, { faithLevel: "leader" }],
+    [{ churchName: "Mobile church" }, { churchName: "Mobile church" }],
+    [{ denominationId: 12 }, { denomination: { id: 12 } }],
+    [{ professionId: 43 }, { profession: { id: 43 } }],
+    [{ marriageIntention: "few-years" }, { marriageIntention: "few-years" }],
+    [{ interests: [71] }, { interests: [{ id: 71 }] }],
+    [{ personalityTraits: [7, 41] }, { personalityTraits: [{ id: 7 }, { id: 41 }] }],
+  ];
+  for (const [input, expected] of edits) {
+    const updated = await profileService.updateProfile(input);
+    expect(updated).toMatchObject(expected);
+    expect(updated.photoCount).toBe(initial.photoCount);
+    expect(await profileService.getProfile()).toEqual(updated);
+  }
+  expect(await profileService.updatePreferences({ minAgePreference: 30, maxAgePreference: 45,
+    lookingForGender: "male", relationshipGoals: "friendship" })).toMatchObject({
+    minAgePreference: 30, maxAgePreference: 45, lookingForGender: "male", relationshipGoals: "friendship", marriageIntention: "few-years",
+  });
+  const located = await profileService.updateLocation({ locationDisplay: "Yaounde, Cameroon" });
+  expect(located).toMatchObject({ id: 801, location: null, locationDisplay: "Yaounde, Cameroon", locationPrecise: false });
+  await expect(profileService.updateLocation({ locationId: 51 })).rejects.toMatchObject({ statusCode: 422 });
+  await expect(profileService.updateProfile({ minAgePreference: 99 })).rejects.toMatchObject({ statusCode: 422 });
+  expect(await profileService.getProfile()).toEqual(located);
+  await Promise.all([profileService.updateProfile({ bio: "Concurrent mobile bio" }), profileService.updateProfile({ churchName: "Concurrent mobile church" })]);
+  const persisted = await profileService.getProfile();
+  expect(persisted).toMatchObject({ bio: "Concurrent mobile bio", churchName: "Concurrent mobile church" });
+  const [stored] = await fixture.admin.execute(`SELECT first_name,profession_id,location_display,profile_location_id,
+    (SELECT COUNT(*) FROM personality_trait_profile WHERE profile_id=p.id) AS traits
+    FROM profiles p WHERE id=801 AND user_id=501`);
+  expect(stored).toEqual([expect.objectContaining({ first_name: "Diane", location_display: "Yaounde, Cameroon", profile_location_id: null })]);
+  const row = (stored as Record<string, unknown>[])[0];
+  expect(Number(row.profession_id)).toBe(43);
+  expect(Number(row.traits)).toBe(2);
+  const [other] = await fixture.admin.execute("SELECT first_name,profile_location_id FROM profiles WHERE id=802 AND user_id=702");
+  expect(other).toEqual([expect.objectContaining({ first_name: "Bob" })]);
+  await fixture.restart();
+  expect(await profileService.getProfile()).toEqual(persisted);
   await service.logout();
 });

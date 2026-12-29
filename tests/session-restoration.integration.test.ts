@@ -72,7 +72,7 @@ afterEach(() => {
 describe("Own profile and Bearer session restoration on SQLite", () => {
   it("returns the direct profile envelope with mainPhoto, not the account/settings envelope", async () => {
     const data = await getOwnProfile("101|synthetic-old-A", sessionNow);
-    expect(data).toEqual({ ...expected.profile, profileImage: "http://localhost:3000/profile-photos/main.jpg" });
+    expect(data).toEqual({ ...expected.profile, profileImage: "http://localhost:3000/profile-photos/main.jpg", personalityTraits: [] });
     expect(validateProfile({ success: true, data }), JSON.stringify(validateProfile.errors)).toBe(true);
     expect(validateMe({ success: true, data: { ...expected, profile: data } })).toBe(false);
     const me = await getAuthMe("101|synthetic-old-A", sessionNow);

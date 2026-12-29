@@ -152,7 +152,11 @@ Inscription : compte/profil/interets/photos et session reellement persistes,
 reconnexion et lecture des medias apres redemarrage verifiees. OTP reste un
 challenge independant, jamais une verification implicite du compte email.
 SMS reel et recuperation durable des medias orphelins non valides/termines ;
-voir registration-otp.md et reprise.md. Suite : mutations de profil selon les
-appels mobiles, puis CRUD photos, sans changer le client.
+voir registration-otp.md et reprise.md. Mutations PUT /profile implementees et
+testees selon les appels mobiles : preferences et libelle localisation reellement
+persistes, interets/traits synchronises et GET/PUT coherents. Aucun champ absent
+n'est efface ; locationId non caracterise et occupation libre refusent 422.
+Trois parcours executent les sources mobiles, dont les edits de profil apres
+redemarrage, sans build Expo. Voir profile-update.md. Suite : CRUD photos.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

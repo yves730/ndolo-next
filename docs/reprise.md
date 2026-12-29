@@ -1,19 +1,23 @@
-# Point de reprise - inscription et OTP
+# Point de reprise - modification du profil
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : inscription email, stockage
-JPEG/miniatures, challenge OTP independant et adaptateur Twilio fail-closed.
+adapter le backend au mobile existant. Dernier lot : PUT /profile partiel,
+preferences, localisation textuelle et pivots interets/traits. L'inscription
+email, les JPEG/miniatures et les challenges OTP du lot precedent sont conserves.
 
-- npm run check : 556 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 102 tests reussis sur MariaDB local.
+- npm run check : 752 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 138 tests reussis sur MariaDB local.
 - npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 2 tests avec services mobiles existants,
+- npm run test:mobile-contract : 3 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
-  medias 200 et reconnexion avec le mot de passe du compte cree.
-- Migrations 001-005 et seed public relances : checksums identiques, rien rejoue.
-- npm audit --omit=dev : aucune vulnerabilite signalee ; pas un audit exhaustif.
+  medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
+  preferences et localisation relus en SQL et apres redemarrage du serveur.
+- Migration 006 appliquee a la recette ; 001-006 et seed public relances :
+  checksums identiques, rien rejoue. 001-005 non modifiees.
+- Relecture : READ COMMITTED pour PUT seul evite l'ancien snapshot apres attente
+  d'authentification ; tests avec barriere sur reponses/pivots, meme pour {}.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
@@ -23,17 +27,17 @@ base de production ou donnee historique utilisee ; aucune execution UI Expo.
 **Environ 20 % du backend API**, ordre de grandeur fonctionnel, pas un jalon
 de preparation production. Le plan initial compte environ 66 appels mobiles et
 111 routes historiques, avec stubs et doublons : ce ne sont pas des denominateurs
-certifies. Les 13 operations ci-dessous representent approximativement un
+certifies. Les 14 operations ci-dessous representent approximativement un
 cinquieme de la surface mobile recensee, sans prouver une equivalence route a
 route ni une ponderation par complexite. Les tests ne sont pas le pourcentage.
 
 - Quatre referentiels : professions, interets, traits de personnalite, denominations.
 - Cinq operations d'identite/session : login, logout, me, refresh, register.
 - Trois operations de challenge : send, resend et verify-phone.
-- Lecture du profil propre : GET /profile.
+- Lecture et modification du profil propre : GET et PUT /profile.
 
-Sante et deux chemins medias exclus de ce comptage. Restent notamment mutations
-de profil/photos, recuperation et changement de mot de passe, comptes sociaux,
+Sante et deux chemins medias exclus de ce comptage. Restent notamment CRUD photos,
+profil public/confidentialite, recuperation et changement de mot de passe, comptes sociaux,
 matching/moderation, messagerie/temps reel, notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
@@ -58,13 +62,12 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
 ## Prochain lot
 
-Reprendre PUT /profile, preferences et localisation selon les appels effectifs
-de services/profile/profileService.ts. Caracteriser les champs et enveloppes
-avant code ; une mise a jour partielle ne doit ni perdre des champs absents ni
-pretendre sauvegarder une preference ignoree. Enchainer ensuite sur le CRUD
-des photos (upload multipart, ordre/photo principale, suppression et compensation).
+Reprendre le CRUD des photos : upload multipart du mobile existant, ordre/photo
+principale, suppression et compensation. Caracteriser les reponses avant code,
+notamment le mobile qui prend photos[0] pour l'image nouvellement ajoutee.
+Resoudre aussi la reconciliation durable apres crash avant toute exposition publique.
 
 Garder user.id et profile.id distincts ; tester acces croises et transactions
-sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-005 deja
+sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-006 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
-exposition publique. Aucun nouveau lot commence apres la publication de cette session.
+exposition publique. Voir profile-update.md pour les regles de validation du lot termine.

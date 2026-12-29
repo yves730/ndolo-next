@@ -333,6 +333,7 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] GET profile et rotation Bearer atomique verifies sur fixtures et apres redemarrage serveur.
 - [x] Inscription email du mobile inchange persistee, photos JPEG et reconnexion verifiees sur serveur reel local.
 - [x] Challenges OTP anonymes, quotas et consommation testes sur SQLite/MariaDB avec SMS simule.
+- [x] PUT profile partiel, preferences/localisation et pivots interets/traits verifies sur SQLite/MariaDB et sources mobiles inchangees.
 - [ ] SMS reel, bienvenue asynchrone et reconciliation durable des medias apres crash valides avant production.
 - [ ] Parcours complet sur appareil/Expo et gestion des pannes reseau verifies (aucune modification mobile imposee).
 - [ ] Contrats historiques valides sur environnement isole.

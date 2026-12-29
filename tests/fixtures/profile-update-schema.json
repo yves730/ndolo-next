@@ -1,0 +1,6 @@
+{
+  "schema": [
+    "CREATE TABLE personality_trait_profile (profile_id INTEGER NOT NULL, personality_trait_id INTEGER NOT NULL, created_at TEXT NULL, updated_at TEXT NULL, PRIMARY KEY (profile_id, personality_trait_id), FOREIGN KEY (profile_id) REFERENCES profiles (id) ON DELETE CASCADE, FOREIGN KEY (personality_trait_id) REFERENCES personality_traits (id) ON DELETE CASCADE)",
+    "CREATE INDEX personality_trait_profile_personality_trait_id_index ON personality_trait_profile (personality_trait_id)"
+  ]
+}

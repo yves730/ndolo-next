@@ -28,6 +28,8 @@ L'[inscription et OTP](docs/registration-otp.md) ajoutent la creation reelle du
 compte/profil/photos et des challenges SMS independants. L'envoi SMS reel n'est
 pas configure ni valide. Le [point de reprise](docs/reprise.md) recense les
 limites avant production et le prochain lot.
+La [modification du profil](docs/profile-update.md) persiste les champs partiels,
+preferences, libelle localisation, interets et traits via PUT /profile.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -41,6 +43,8 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
 - `POST /api/v1/auth/login` avec hashes PHP compatibles et rotation transactionnelle.
 - `POST /api/v1/auth/logout` avec revocation du jeton legacy courant ou de la session mobile courante.
 - `GET /api/v1/profile` direct avec mainPhoto/profileImage et sans requetes settings.
+- `PUT /api/v1/profile` partiel et transactionnel, avec projection complete et
+  personalityTraits coherents entre GET/PUT, sans elargir les DTO d'authentification.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -99,8 +103,8 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres inscription/OTP : 556 tests standards et 102 tests
-MariaDB reussis, lint, typage et build valides. Les deux tests optionnels des sources
+Verification locale apres mutations de profil : 752 tests standards et 138 tests
+MariaDB reussis, lint, typage et build valides. Les trois tests optionnels des sources
 mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -142,6 +146,8 @@ charge les JPEGs et se reconnecte avec le mot de passe persiste. Expo/iOS/Androi
 executes ni type-checkes. Le depot frere est requis ; la CI de ce seul depot ne
 pretend pas verifier un client absent. Axios de test respecte la plage declaree
 par le mobile et n'est utilise que comme dependance de developpement.
+Le troisieme parcours charge aussi profileService.ts : mapping des edits actifs,
+preferences et localisation, refus 422, relecture SQL et persistance apres redemarrage.
 
 ESLint 9 est temporairement verrouille : les plugins import/accessibilite/React
 de `eslint-config-next` ne declarent pas encore la compatibilite ESLint 10.

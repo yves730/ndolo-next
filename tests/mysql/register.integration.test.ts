@@ -12,6 +12,7 @@ import migration002 from "../../migrations/mysql/002-auth-me.json";
 import migration003 from "../../migrations/mysql/003-login-attempts.json";
 import migration004 from "../../migrations/mysql/004-mobile-refresh-sessions.json";
 import migration005 from "../../migrations/mysql/005-registration-otp.json";
+import migration006 from "../../migrations/mysql/006-profile-personality-traits.json";
 import publicFixture from "../fixtures/public-references.json";
 import authMeFixture from "../fixtures/auth-me.json";
 import schema from "../../contracts/auth-me-response.schema.json";
@@ -72,7 +73,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005]) await admin.query(sql);
+  for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006]) await admin.query(sql);
   jpeg = (await sharp({ create: { width: 600, height: 600, channels: 3, background: "#2468ac" } }).jpeg().toBuffer()).toString("base64");
 });
 afterAll(async () => {

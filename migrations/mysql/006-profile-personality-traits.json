@@ -1,0 +1,3 @@
+[
+  "CREATE TABLE personality_trait_profile (profile_id BIGINT UNSIGNED NOT NULL, personality_trait_id BIGINT UNSIGNED NOT NULL, created_at DATETIME(6) NULL, updated_at DATETIME(6) NULL, PRIMARY KEY (profile_id, personality_trait_id), KEY personality_trait_profile_personality_trait_id_index (personality_trait_id), CONSTRAINT personality_trait_profile_profile_id_foreign FOREIGN KEY (profile_id) REFERENCES profiles (id) ON DELETE CASCADE, CONSTRAINT personality_trait_profile_personality_trait_id_foreign FOREIGN KEY (personality_trait_id) REFERENCES personality_traits (id) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin"
+]

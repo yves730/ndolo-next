@@ -12,6 +12,7 @@ import authMeMigration from "../../migrations/mysql/002-auth-me.json";
 import loginMigration from "../../migrations/mysql/003-login-attempts.json";
 import mobileMigration from "../../migrations/mysql/004-mobile-refresh-sessions.json";
 import registrationMigration from "../../migrations/mysql/005-registration-otp.json";
+import profileUpdateMigration from "../../migrations/mysql/006-profile-personality-traits.json";
 import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
 import lookups from "../../contracts/lookup-responses.schema.json";
@@ -89,7 +90,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -550,9 +551,9 @@ describe("Own profile and current-token refresh on MariaDB/MySQL", () => {
   it("returns the direct complete own profile with APP_URL main photo and no auth/me envelope", async () => {
     const profile = await getOwnProfile(credential, now);
     expect({ ...profile, interests: [...profile.interests].sort((a, b) => a.id - b.id) }).toEqual({
-      ...authMeExpected.profile, profileImage: "http://localhost:3000/profile-photos/main.jpg",
+      ...authMeExpected.profile, profileImage: "http://localhost:3000/profile-photos/main.jpg", personalityTraits: [],
     });
-    expect(profile).not.toHaveProperty("personalityTraits");
+    expect(profile.personalityTraits).toEqual([]);
     expect(profile).not.toHaveProperty("user");
     expect(validateProfile({ success: true, data: profile }), JSON.stringify(validateProfile.errors)).toBe(true);
     expect(await meActivity()).toEqual({
@@ -577,10 +578,10 @@ describe("Own profile and current-token refresh on MariaDB/MySQL", () => {
     }
   });
 
-  it("keeps both old validators closed while allowing profileImage only on the profile contract", () => {
-    const profile = { ...authMeExpected.profile, profileImage: null };
+  it("keeps both old validators closed while allowing own-profile fields only on the profile contract", () => {
+    const profile = { ...authMeExpected.profile, profileImage: null, personalityTraits: [] };
     expect(validateProfile({ success: true, data: profile })).toBe(true);
-    expect(validateProfile({ success: true, data: { ...profile, personalityTraits: [] } })).toBe(false);
+    expect(validateProfile({ success: true, data: { ...profile, unexpected: [] } })).toBe(false);
     expect(validateMe({ success: true, data: { ...authMeExpected, profile } })).toBe(false);
     expect(validateLogin({ success: true, data: { ...authMeExpected, profile, token: "synthetic", token_type: "Bearer",
       refreshToken: `r1.00000000-0000-4000-8000-000000000000.${"a".repeat(64)}`,

@@ -11,6 +11,7 @@ export async function withAuthenticatedAccount<T>(
   credential: string,
   project: (database: WriteDatabase, identity: SanctumIdentity, now: Date) => Promise<T>,
   now = new Date(),
+  isolation: "REPEATABLE READ" | "READ COMMITTED" = "REPEATABLE READ",
 ): Promise<T> {
   const lookup = getSanctumTokenLookup(credential);
   if (lookup === null) throw new UnauthenticatedError();
@@ -28,5 +29,5 @@ export async function withAuthenticatedAccount<T>(
     const userRows = await database.run("UPDATE users SET last_seen_at = ? WHERE id = ?", [time, userId]);
     if (userRows !== 1) throw new UnauthenticatedError();
     return data;
-  });
+  }, isolation);
 }

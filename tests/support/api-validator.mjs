@@ -2,9 +2,11 @@ import Ajv2020 from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import api from "../../contracts/openapi.json" with { type: "json" };
 import me from "../../contracts/auth-me-response.schema.json" with { type: "json" };
+import profile from "../../contracts/profile-response.schema.json" with { type: "json" };
 
 const ajv = addFormats(new Ajv2020({ strict: true, allErrors: true }))
-  .addSchema(me, "auth-me-response.schema.json");
+  .addSchema(me, "auth-me-response.schema.json")
+  .addSchema(profile, "profile-response.schema.json");
 
 function localDefinitions(value) {
   if (Array.isArray(value)) return value.map(localDefinitions);

@@ -74,6 +74,48 @@
           "verification_token": { "enum": [null, ""], "description": "Omit. Any nonempty value gives 422." }
         }
       },
+      "ProfileUpdateInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Partial update: absent fields preserve stored values; an empty object is valid. Provided names, gender and date_of_birth must be non-null. Other scalars accept null; optional empty/whitespace text is normalized to null before runtime validation. String lengths count Unicode code points. Relations absent or null preserve, [] clears, otherwise replace. Aliases education/education_level, marriageIntention/marriage_intention, favoriteBibleVerse/favorite_bible_verse and personalityTraits/personality_traits are accepted; conflicting alias/canonical values are rejected at runtime with 422. No generic case conversion. Unknown properties, including locationId, occupation, photos, identities, roles and verification fields, give 422, never silent success.",
+        "properties": {
+          "first_name": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "\\S", "description": "Required and nonblank when provided; trimmed at runtime." },
+          "last_name": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "\\S", "description": "Required and nonblank when provided; trimmed at runtime." },
+          "gender": { "enum": ["male", "female"] },
+          "date_of_birth": { "type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "Runtime must check a real calendar date and age 18 through 100 inclusive at the current UTC date; the pattern alone is insufficient." },
+          "height": { "type": ["integer", "null"], "minimum": 50, "maximum": 250 },
+          "bio": { "type": ["string", "null"], "maxLength": 1000 },
+          "favorite_bible_verse": { "type": ["string", "null"], "maxLength": 1000 },
+          "favoriteBibleVerse": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/favorite_bible_verse" },
+          "denomination_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 9007199254740991, "description": "Existing non-deleted denomination; existence checked at runtime." },
+          "profession_id": { "type": ["integer", "null"], "minimum": 1, "maximum": 9007199254740991, "description": "Existing profession; existence checked at runtime. Free-text occupation is unsupported (422)." },
+          "faith_level": { "enum": ["new_convert", "growing_disciple", "mature", "leader", null] },
+          "church_name": { "type": ["string", "null"], "maxLength": 200 },
+          "education_level": { "enum": ["primary", "middle_school", "high_school", "vocational", "bachelor", "master", "doctorate", "other", null] },
+          "education": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/education_level" },
+          "marital_status": { "enum": ["single", "divorced", "widowed", "separated", null] },
+          "marriage_intention": { "enum": ["immediately", "within-6-months", "within-year", "few-years", "not-sure", null] },
+          "marriageIntention": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/marriage_intention" },
+          "looking_for_gender": { "enum": ["male", "female", null] },
+          "min_age_preference": { "type": ["integer", "null"], "minimum": 18, "maximum": 100, "description": "Runtime checks min <= max against the resulting stored pair, even when only one bound is supplied." },
+          "max_age_preference": { "type": ["integer", "null"], "minimum": 18, "maximum": 100, "description": "Runtime checks min <= max against the resulting stored pair, even when only one bound is supplied." },
+          "relationship_goals": { "description": "Independent of marriage_intention; never automatically converted to or from it.", "oneOf": [{ "type": "null" }, { "type": "string", "maxLength": 500 }, { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 500 } }] },
+          "location_display": { "type": ["string", "null"], "maxLength": 500, "description": "When provided, replaces display text and detaches the old structured location relation, including when cleared. Never modifies/deletes the shared location row. locationPrecise becomes false; no geocoding or invented coordinates. locationId is unsupported (422)." },
+          "interests": { "type": ["array", "null"], "maxItems": 10, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "Existing distinct interest IDs, checked at runtime. Null preserves; [] clears." },
+          "personality_traits": { "type": ["array", "null"], "maxItems": 10, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }, "description": "Existing distinct personality trait IDs, checked at runtime. Null preserves; [] clears." },
+          "personalityTraits": { "$ref": "#/components/schemas/ProfileUpdateInput/properties/personality_traits" }
+        }
+      },
+      "ProfileUpdateResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["success", "message", "data"],
+        "properties": {
+          "success": { "const": true },
+          "message": { "type": "string" },
+          "data": { "$ref": "./profile-response.schema.json#/$defs/ownProfile" }
+        }
+      },
       "PhoneCodeInput": {
         "type": "object", "required": ["phone"],
         "properties": { "phone": { "type": "string", "maxLength": 64, "description": "International number starting with + after trimming; libphonenumber-js valid, no extension, canonicalized to E.164. No default country or account lookup." } }
@@ -324,11 +366,11 @@
       "get": {
         "operationId": "getOwnProfile",
         "summary": "Return only the authenticated owner's profile",
-        "description": "Bearer guarded. Query parameters and request body are ignored and cannot select another owner. Returns the auth/me base profile fields plus required nullable profileImage; personalityTraits is omitted. Loads denomination, profession, location, interests, photos and mainPhoto. No user DTO or settings queries are needed for projection (authentication and activity still access the owner). profileImage uses APP_URL/path, while photos use the public storage disk base (PUBLIC_STORAGE_URL or APP_URL/storage); preserve this intentional legacy inconsistency without file checks or network requests. Missing profile is 404, not data:null. Ambiguous/incompatible data or storage failure is safe ReferenceUnavailable 503. Successful projection and token/user activity commit together after identity revalidation; 401/404/503 leave no activity, deliberately unlike framework guards that track every authentication. All responses use Cache-Control: private, no-store. See docs/session-restoration.md; published-mobile runtime parity remains unverified.",
+        "description": "Bearer guarded. Query parameters and request body are ignored and cannot select another owner. Returns the auth/me base profile fields plus required nullable profileImage and required personalityTraits array of {id,label,emoji}; auth/me, login and registration DTOs remain unchanged and omit these own-profile extensions. Loads denomination, profession, location, interests, personality traits, photos and mainPhoto. No user DTO or settings queries are needed for projection (authentication and activity still access the owner). profileImage uses APP_URL/path, while photos use the public storage disk base (PUBLIC_STORAGE_URL or APP_URL/storage); preserve this intentional legacy inconsistency without file checks or network requests. Missing/deleted profile is 404, not data:null. Ambiguous/incompatible data or storage failure is safe ReferenceUnavailable 503. Successful projection and token/user activity commit together after identity revalidation; 401/404/503 leave no activity, deliberately unlike framework guards that track every authentication. All responses use Cache-Control: private, no-store. See docs/session-restoration.md and docs/profile-update.md; published-mobile runtime parity remains unverified.",
         "security": [{ "sanctumBearer": [] }],
         "responses": {
           "200": {
-            "description": "Own private profile, including profileImage as a string or null; no user/settings envelope.",
+            "description": "Complete own private profile, including profileImage as a string or null and personalityTraits as an array (possibly empty); no user/settings envelope.",
             "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
             "content": { "application/json": { "schema": { "$ref": "./profile-response.schema.json" } } }
           },
@@ -339,6 +381,48 @@
             "content": { "application/json": { "schema": {
               "type": "object", "additionalProperties": false, "required": ["success", "message"],
               "properties": { "success": { "const": false }, "message": { "const": "Profil non configur\u00e9" } }
+            } } }
+          },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      },
+      "put": {
+        "operationId": "updateOwnProfile",
+        "summary": "Partially update only the authenticated owner's profile",
+        "description": "Bearer only; target comes exclusively from the authenticated account, never the body. JSON object only, bounded at 64 KiB (65536 bytes) while streaming even without Content-Length. See ProfileUpdateInput for aliases, null/absence semantics and runtime checks. location_display detaches the structured relation without changing the shared location row; locationId and free-text occupation are unsupported and return 422. Scalars, relation pivots, complete projection and account/token activity commit in one transaction, locking account then profile and revalidating identity; any failure rolls everything back. Returns the complete own profile with photos, main photo, interests and required personalityTraits, not just changed fields. GET /api/v1/profile reads the committed changes. auth/me, register and login DTOs remain unchanged and omit personalityTraits. All responses use Cache-Control: private, no-store. See docs/profile-update.md.",
+        "security": [{ "sanctumBearer": [] }],
+        "requestBody": {
+          "required": true,
+          "description": "Partial object; unknown properties are rejected with 422. Maximum 65536 bytes regardless of Content-Length.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileUpdateInput" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Update, complete own-profile projection and activity committed atomically.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProfileUpdateResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/RegistrationBadJson" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": {
+            "description": "Authenticated owner has no profile or the profile is deleted; no update or activity committed.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": false }, "message": { "const": "Profil non configur\u00e9" } }
+            } } }
+          },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": {
+            "description": "Invalid object/fields, unknown or unsupported properties (including locationId and occupation), conflicting aliases, invalid date/age/preference order or missing relation IDs. No changes or activity committed; field-keyed error arrays, no internal details.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["message", "errors"],
+              "properties": {
+                "message": { "type": "string" },
+                "errors": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+              }
             } } }
           },
           "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
