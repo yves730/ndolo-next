@@ -45,6 +45,8 @@ La [consultation des profils](docs/other-profile.md) conserve les champs et regl
 Laravel a la demande explicite de l'utilisateur, sans durcissement de confidentialite.
 La [decouverte et le matching](docs/matching.md) ajoutent les deux scores distincts,
 likes/pass, demandes, matchs et blocages, avec outbox transactionnelle sans envoi.
+La [messagerie HTTP](docs/messaging.md) ajoute envoi texte/prayer/verse,
+conversations et historique complet, avec marqueurs d'events atomiques sans livraison.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -76,6 +78,9 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
 - `GET /api/v1/matches` et `/matches/discover`, swipes like/pass, listes de demandes,
   matchs/recents/likes, accept/decline/block et unmatch conservent les regles source.
   Les trois corrections de foi/localisation/objectifs ont ete autorisees explicitement.
+- `POST /api/v1/messages`, `GET /api/v1/messages/conversations` et
+  `GET /api/v1/messages/conversation/{matchId}` : pending/accepted conserves,
+  sans quota de trois conversations applique ni gate Premium. Medias hors perimetre.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -95,8 +100,9 @@ verrouillees dans `package-lock.json`.
 Pour la recette par defaut, demarrer MySQL/MariaDB XAMPP avant les commandes SQL.
 Le serveur local identifie est MariaDB 10.11.19 a `127.0.0.1:3306`, compte `root`
 sans mot de passe. Cette configuration est exclusivement locale, jamais de production.
-PHP 8.3.37 est disponible via `C:\xampp\php\php.exe`, mais `vendor` Laravel
-reste absent et la parite d'execution Laravel n'est pas verifiee.
+PHP 8.3.37 est disponible via `C:\xampp\php\php.exe`. Une sonde PHP independante
+du filtre et un oracle Unicode Trim Laravel 12.76 ont ete executes ; cela ne
+certifie pas une parite HTTP complete de l'application Laravel.
 
 ```sh
 npm ci
@@ -134,11 +140,12 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres matching : 2117 tests standards et 272 tests
-MariaDB reussis (1 cas symlink fichier ignore faute de privilege Windows), lint,
-typage et build valides. Les onze tests optionnels des sources
-mobiles inchangees passent egalement. Les GET publics et le parcours
-prive synthetique ont ete verifies en HTTP sur le serveur de production local.
+Verification locale apres messagerie : 2441 tests standards passes via
+`npm run check`, lint, typage et build valides. Suite MariaDB complete : 326 passes,
+1 ignore sur 327 (symlink fichier sans privilege Windows), dont 38 cas coeur
+messagerie sur MariaDB reel. Les douze tests HTTP optionnels des sources mobiles
+inchangees passent, dont le vrai messagesService. Sans UI Expo ; le mismatch
+auth Redux user.id/profile.id reste connu et non corrige.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
 
 ```sh
@@ -201,6 +208,8 @@ demandes/accept/decline/recents, blocage et unmatch avec persistance apres resta
 Les erreurs sont celles normalisees par le client existant (statusCode), pas un
 nouvel objet Axios invente. Who-liked-me garde sa liste legacy : l'adaptation au
 helper likes/count/isPremium reste liee aux droits/abonnements, sans faux Premium.
+Le douzieme charge messagesService inchange sur HTTP reel : envoi, conversations
+et historique, sans execution de l'UI ni correction de l'identite Redux.
 
 ```sh
 npm run test:social
@@ -212,6 +221,8 @@ supplementaires executent les mocks Postman locaux et confirment les requetes
 des deux membres. Passage complet observe : 21 tests. Aucun serveur/modele
 fournisseur substitue en production, pas d'override JWKS dans la configuration
 application ; seul un preload de TEST redirige les URLs fixes dans le banc.
+La regression sociale apres messagerie repasse les 21 tests, dont les deux cas
+Postman effectifs ; cela reste une preuve locale sur JWKS simules.
 Client IDs OAuth reels, nonce/callback/SDK, reauth des comptes sans password et
 onboarding UI restent a qualifier avant activation. Voir social-auth.md.
 

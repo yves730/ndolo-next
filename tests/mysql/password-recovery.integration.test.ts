@@ -14,6 +14,7 @@ import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
 import migration010 from "../../migrations/mysql/010-social-auth.json";
 import migration011 from "../../migrations/mysql/011-matching.json";
+import migration012 from "../../migrations/mysql/012-messaging.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 import { sessionEmail, sessionPassword, sessionHash, sessionNow } from "../support/session-fixture";
@@ -90,7 +91,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011]) await admin.query(statement);
+  for (const statement of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005, ...migration006, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011, ...migration012]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -100,7 +101,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ["matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
+  for (const table of ["message_events", "messages", "matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
   for (const [key, value] of Object.entries({
     DB_CONNECTION: "mysql", DB_DATABASE: databaseName, APP_URL: "http://localhost:3000", HASH_DRIVER: "bcrypt", BCRYPT_ROUNDS: "4",
     PASSWORD_RESET_ENCRYPTION_KEY: "a".repeat(64), MAIL_MAILER: "smtp", MAIL_HOST: "127.0.0.1", MAIL_PORT: "2525", MAIL_ENCRYPTION: "none",

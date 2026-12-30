@@ -20,11 +20,15 @@ assumptions:
     status: supported
     claim: The real HTTP application accepts both providers through the standalone simulation.
     reason: The real Next HTTP API accepted signed fixture ID tokens for both providers while its fixed JWKS requests were served by the local Postman simulation. Request events confirmed both members were used, not passthrough.
-    verification: On 2026-12-29 the complete dedicated suite passed 21 tests including both optional Postman cases. This proves local stand-in behavior only, not real Google or Apple consent or device UI.
+    verification: On 2026-12-29 the complete dedicated suite passed 21 tests including both optional Postman cases. Repeated on 2026-12-30 after messaging with all 21 passing; request events again confirmed both simulation members. This proves local stand-in behavior only, not real Google or Apple consent or device UI.
     source: tests/social/social-http.test.ts
-    updated_at: "2026-12-29"
+    updated_at: "2026-12-30"
 fingerprints:
   - id: local-social-harness
     date: "2026-12-29"
     commit: null
     cli: "1.84.0; dirty shared worktree; local authored mocks, not owner-published mocks"
+  - id: messaging-regression
+    date: "2026-12-30"
+    commit: "1ce7a358dea2f1eb1eb04b91dd07ce19ff7894c0"
+    cli: "1.84.0; messaging changes uncommitted during run; signed out, existing local authored mocks reused without init, push or deployment"

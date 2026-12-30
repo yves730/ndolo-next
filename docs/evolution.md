@@ -570,3 +570,61 @@ existant, toujours limitee a la page reset demandee.
   profils preservee, re-like archive encore en conflit unique, aucun envoi push/mail.
 - La page reset seule reste dans reste-a-faire-hors-existant.md. Ni mobile,
   donnees historiques, production ni regles metier supplementaires modifies.
+
+## Cadrage historique : messagerie HTTP
+
+- [x] Audit statique croise Laravel/mobile : conversations, historique, envoi,
+  read/unread, droits, medias, effets durables et temps reel. Voir messaging.md.
+- [ ] Confirmer droits pending/accepted et quota source consultatif avant code.
+- [ ] Figer DTO mobile, badge/read, suppression inbox et retention partagee.
+- [ ] Implementer le lot borne puis valider contrats, SQL et services mobiles.
+
+Aucun endpoint ou schema messagerie ajoute. Les medias locaux ne sont pas des
+uploads ; aucune diffusion temps reel ni notification declaree fonctionnelle.
+
+## Lot valide localement : messagerie HTTP
+
+Le cadrage precedent decrit l'etat avant implementation, pas l'etat courant.
+
+- [x] Decision utilisateur : conserver pending/accepted, sans quota de trois
+  conversations applique ni gate Premium.
+- [x] POST /messages, GET /messages/conversations et
+  GET /messages/conversation/{matchId} implementes ; voir messaging.md.
+- [x] Texte/prayer/verse uniquement, image/audio/attachments non vides refuses 422.
+- [x] DTO liste legacy + MatchResponse, orientation matching et conv.id chaine
+  preserves ; historique complet, page/per_page ignores et aucun auto-read.
+- [x] Migration additive 012 messages/message_events et garde de suppression stricte.
+
+### Preuves et limites
+
+- npm run check : 2441 tests standards passes, lint, typage et build reussis.
+- Suite MySQL complete : 326 passes, 1 ignore sur 327 (symlink Windows), dont
+  38 cas coeur messagerie reels : posts concurrents, expiration apres attente,
+  block/unmatch, rollback outbox et suppression dans les deux ordres.
+- Suppression de A sans lien pendant verrou des profils de B : SELECT de garde
+  non bloquant prouve. Ancien deadlock non reproduit, pas de preuve inverse inventee.
+- Suite HTTP services mobiles inchanges : 12 passes, dont messagesService reel.
+  Pas d'UI Expo ; mismatch auth Redux user.id/profile.id connu et non corrige.
+- Sonde PHP independante des erreurs exactes du filtre et oracle Unicode Trim
+  Laravel 12.76 executes. Filtre source conserve avec bypass telephone connu et
+  faux positifs larges ; aucune parite HTTP Laravel globale revendiquee.
+- JSON partage extrait de profile-input, 64 KiB/cinq secondes ; quatre POST
+  simultanes maximum, 429 technique sans quota metier. Fallback photo coherent,
+  messages.id qualifie pour le tri et online Carbon 3 signe/dates futures preserves.
+- Trois marqueurs broadcast/notification/reminder a 15 minutes atomiques avec
+  le message. sent signifie queue, pas recu ; aucun worker/livraison. Texte repete
+  non deduplique, aucune garantie exactly-once.
+- 012 appliquee seulement a la recette ; 001-012/checksums et seed identiques a
+  la relance, aucun utilisateur/message peuple. 001-011 inchanges, 012 immutable aussi.
+- Suppression off par defaut/production bloquee : 503 avant effets destructifs
+  si messages/events partages lies ; sans messages, parcours inchange. Metadata
+  012 controlee strictement, aucune cascade ni retention partagee inventee.
+- Regression sociale de ce lot repassee : 21 tests passes, dont deux cas Postman.
+  Les deux membres JWKS locaux ont ete effectivement appeles, pas les fournisseurs reels.
+  Resultat et reserve de la relance auth HTTP consignes une fois dans reprise.md.
+
+Suite : contrat non-lus/read/delivered, puis typing/temps reel/broadcast auth.
+DELETE inbox ambigu, instant Premium, sanctions/moderation et workers restent
+hors lot ; aucune route stub de succes. Seule la page reset reste dans la liste
+hors existant, sans modification de ce fichier. Publication Git apres validation,
+aucun deploiement de production effectue.

@@ -12,6 +12,7 @@ import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
 import migration010 from "../../migrations/mysql/010-social-auth.json";
 import migration011 from "../../migrations/mysql/011-matching.json";
+import migration012 from "../../migrations/mysql/012-messaging.json";
 import migration004 from "../../migrations/mysql/004-mobile-refresh-sessions.json";
 
 const database = `ndolo_next_test_${process.pid}_${randomBytes(6).toString("hex")}`;
@@ -70,13 +71,13 @@ beforeAll(async () => {
     await admin.query("CREATE TABLE profiles (id BIGINT UNSIGNED PRIMARY KEY, deleted_at DATETIME NULL) ENGINE=InnoDB");
     await admin.query(`CREATE TABLE profile_photos (id INT PRIMARY KEY AUTO_INCREMENT, profile_id INT,
       path VARCHAR(255), thumbnail_path VARCHAR(255)) ENGINE=InnoDB`);
-    for (const sql of [...migration004, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011]) await admin.query(sql);
+    for (const sql of [...migration004, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011, ...migration012]) await admin.query(sql);
   } catch { throw new Error("Isolated photo reconciliation fixture setup failed"); }
 });
 
 beforeEach(async () => {
   if (!created) return;
-  for (const table of ["matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
+  for (const table of ["message_events", "messages", "matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
   await admin!.query("DELETE FROM auth_account_deletions");
   await admin!.query("DELETE FROM auth_social_identities");
   await admin!.query("DELETE FROM auth_social_challenges");

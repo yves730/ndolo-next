@@ -341,6 +341,8 @@ Pas de chiffrage ferme avant qualification du schema, des usages et des integrat
 - [x] Backend OIDC Google/Apple, nonces/identites/liaison explicite et sessions sociales verifies avec JWKS locaux et Postman ; pas de login fournisseur reel.
 - [x] POST profil authentifie sans donnees fictives, obligatoire avant les medias pour un nouveau compte social sans profil.
 - [x] Consultation GET profiles/{id} migree/testee avec getProfileDetails mobile, champs et visibilite source conserves sur instruction utilisateur.
+- [x] Decouverte/matching valides localement : deux scores, swipes, demandes, blocages/unmatch et outbox, sans livraison ni moderation complete.
+- [x] Premier lot messagerie HTTP valide localement : POST messages, GET conversations/historique, texte/prayer/verse, migration 012 et garde de suppression ; read/non-lus, temps reel et workers restent hors lot.
 - [ ] Ajout front demande, absent des sources : page web reset accessible depuis l'email (seul element de reste-a-faire-hors-existant.md).
 - [ ] Ecrans forgot/reset branches, destination du lien et livraison email/worker production valides ; transition du broker/cookies Laravel qualifiee.
 - [ ] SMS reel, bienvenue asynchrone et reconciliation durable des medias apres crash valides avant production.

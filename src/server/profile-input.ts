@@ -34,7 +34,7 @@ export function invalidProfileField(field: string, message: string): never {
   throw new ProfileInputError(422, { message: "Les donn\u00e9es fournies sont invalides.", errors: { [field]: [message] } });
 }
 
-export async function parseProfileInput(request: Request, now = new Date()): Promise<ProfileInput> {
+export async function readJsonBody(request: Request): Promise<unknown> {
   const maximumBytes = 64 * 1024;
   if (request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     throw new ProfileInputError(415, { message: "Content-Type must be application/json" });
@@ -67,9 +67,12 @@ export async function parseProfileInput(request: Request, now = new Date()): Pro
     if (error instanceof ProfileInputError) throw error;
     throw new ProfileInputError(400, { message: "Malformed JSON" });
   } finally { clearTimeout(timer); reader?.releaseLock(); }
-  let body: unknown;
-  try { body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size))); }
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size))); }
   catch { throw new ProfileInputError(400, { message: "Malformed JSON" }); }
+}
+
+export async function parseProfileInput(request: Request, now = new Date()): Promise<ProfileInput> {
+  let body = await readJsonBody(request);
   const errors: Record<string, string[]> = {};
   if (body !== null && typeof body === "object" && !Array.isArray(body)) {
     const raw = { ...body } as Record<string, unknown>;

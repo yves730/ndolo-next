@@ -122,14 +122,14 @@ describe("account deletion SQLite pilot guard", () => {
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
 
-  it.each(["payments", "messages"])("rejects unknown %s even without a foreign key", async (table) => {
+  it.each(["payments", "legacy_messages"])("rejects unknown %s even without a foreign key", async (table) => {
     sqlite.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY)`);
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
 
   it.each(["users", "profiles", "profile_photos", "interest_profile", "personality_trait_profile", "personal_access_tokens",
     "auth_login_attempts", "auth_refresh_sessions", "auth_session_access_tokens", "auth_registration_operations",
-    "profile_photo_operations", "profile_photo_cleanup", "auth_password_resets", "auth_password_mail", "auth_account_deletions", "auth_social_identities", "user_matches", "matching_events"])("rejects an extra erased column on %s", async (table) => {
+    "profile_photo_operations", "profile_photo_cleanup", "auth_password_resets", "auth_password_mail", "auth_account_deletions", "auth_social_identities", "user_matches", "matching_events", "messages", "message_events"])("rejects an extra erased column on %s", async (table) => {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN future_billing_id TEXT`);
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
@@ -201,7 +201,7 @@ describe("account deletion SQLite pilot guard", () => {
   });
 
   it("refuses a peer entity cascading from an approved matching relation", async () => {
-    sqlite.exec("CREATE TABLE messages (id INTEGER PRIMARY KEY, match_id INTEGER REFERENCES user_matches(id) ON DELETE CASCADE)");
+    sqlite.exec("CREATE TABLE legacy_messages (id INTEGER PRIMARY KEY, match_id INTEGER REFERENCES user_matches(id) ON DELETE CASCADE)");
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
 
@@ -221,6 +221,38 @@ describe("account deletion SQLite pilot guard", () => {
 });
 
 describe("account deletion MySQL metadata guard (no MySQL connection)", () => {
+  it.each([
+    ["messages", "sender_profile_id", "profiles", "CASCADE"],
+    ["messages", "receiver_profile_id", "profiles", "CASCADE"],
+    ["messages", "match_id", "user_matches", "SET NULL"],
+    ["message_events", "message_id", "messages", "CASCADE"],
+    ["message_events", "recipient_user_id", "users", "CASCADE"],
+  ])("requires the exact 012 edge %s.%s -> %s (%s) on both engines", async (table, column, target, rule) => {
+    expect(sqlite.prepare("SELECT * FROM pragma_foreign_key_list(?)").all(table))
+      .toContainEqual(expect.objectContaining({ from: column, table: target, to: "id", on_delete: rule }));
+    const all = database.all.bind(database);
+    database.all = async <T extends Row>(sql: string, params?: QueryValue[]) => {
+      const rows = await all<T>(sql, params);
+      return params?.[0] === table && sql.includes("pragma_foreign_key_list")
+        ? rows.filter((row) => row.from !== column) : rows;
+    };
+    await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+    const metadata = mysql();
+    const edge = metadata.links.find((row) => row.table_name === table && row.column_name === column)!;
+    edge.delete_rule = rule === "CASCADE" ? "SET NULL" : "CASCADE";
+    await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+  });
+
+  it.each(["messages", "message_events"])("requires every 012 column on %s", async (table) => {
+    const metadata = mysql();
+    const expected = metadata.columns.filter((row) => row.table_name === table);
+    for (const column of expected) {
+      metadata.columns = metadata.columns.filter((row) => row !== column);
+      await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+      metadata.columns.push(column);
+    }
+  });
+
   it.each(["missing edge", "changed target", "peer cascade"])("refuses unexpected 011 graph: %s", async (change) => {
     const metadata = mysql();
     const edge = metadata.links.find((row) => row.table_name === "matching_events" && row.column_name === "match_id")!;

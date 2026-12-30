@@ -1,0 +1,10 @@
+{
+  "description": "Additive SQLite counterpart of MySQL migration 012. Future broadcast/notification/reminder intents only, never delivery. Broadcast recipients and orphan recipients are nullable; producers skip notification/reminder for orphans.",
+  "schema": [
+    "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, receiver_profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, match_id INTEGER REFERENCES user_matches (id) ON DELETE SET NULL, content TEXT NOT NULL, message_type TEXT NOT NULL DEFAULT 'text' CHECK (message_type IN ('text','image','audio','prayer','verse','system')), attachments TEXT CHECK (attachments IS NULL OR json_valid(attachments)), is_read INTEGER NOT NULL DEFAULT 0, is_blocked INTEGER NOT NULL DEFAULT 0, delivery_status TEXT NOT NULL DEFAULT 'pending' CHECK (delivery_status IN ('pending','sent','delivered','read')), read_at TEXT, delivered_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT)",
+    "CREATE INDEX messages_sender_profile_id_receiver_profile_id_index ON messages (sender_profile_id, receiver_profile_id)",
+    "CREATE INDEX messages_receiver_profile_id_is_read_index ON messages (receiver_profile_id, is_read)",
+    "CREATE INDEX messages_match_id_created_at_index ON messages (match_id, created_at)",
+    "CREATE TABLE message_events (id TEXT COLLATE BINARY NOT NULL PRIMARY KEY, event_type TEXT COLLATE BINARY NOT NULL, message_id INTEGER NOT NULL REFERENCES messages (id) ON DELETE CASCADE, recipient_user_id INTEGER REFERENCES users (id) ON DELETE CASCADE, available_at TEXT NOT NULL, created_at TEXT NOT NULL, processed_at TEXT, UNIQUE (event_type, message_id))"
+  ]
+}

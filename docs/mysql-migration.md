@@ -11,8 +11,9 @@ necessite toutefois un driver, des requetes et des migrations propres.
 Environnement local identifie : XAMPP dans `C:\xampp`, serveur
 `127.0.0.1:3306`, MariaDB `10.11.19-MariaDB`, utilisateur `root`, mot de passe
 vide. Ces identifiants ne sont acceptables qu'en local isole, jamais en production.
-PHP `8.3.37` est disponible dans `C:\xampp\php\php.exe`. Le dossier `vendor`
-Laravel reste absent : cela ne prouve pas une execution Laravel ni sa parite.
+PHP `8.3.37` est disponible dans `C:\xampp\php\php.exe`. La sonde PHP independante
+du filtre et l'oracle Unicode Trim Laravel 12.76 ont ete executes, sans prouver
+une parite HTTP de l'application Laravel complete.
 La recette et les tests locaux ont ete executes sur cette instance MariaDB.
 Le job CI MySQL 8.4 est ajoute, mais son execution distante reste non verifiee.
 
@@ -65,11 +66,12 @@ de nettoyage. Aucun mot de passe, email brut ou jeton n'y est stocke.
 les migrations deja appliquees. Les nouvelles tables ne sont jamais peuplees
 par le seed public ; seul un login valide peut creer sa session.
 
-Le runner inclut maintenant les migrations additives 005-011 des lots suivants,
-sans modifier 001-010 deja appliquees. 011 cree user_matches et matching_events ;
-elle a ete appliquee uniquement a la recette locale, puis 001-011 et seed public
-relances avec checksums identiques et sans rejeu. Aucun compte, match ou event
-n'est peuple par le seed public. Voir matching.md pour le schema et les garanties.
+Le runner inclut maintenant les migrations additives 005-012 des lots suivants,
+sans modifier 001-011 deja appliquees. 011 cree user_matches et matching_events ;
+012 ajoute messages et message_events. 012 a ete appliquee uniquement a la recette
+locale, puis 001-012 et seed public relances avec checksums identiques et sans
+rejeu. Aucun utilisateur, match, message ou event n'est peuple par le seed public.
+012 aussi est maintenant immutable. Voir matching.md et messaging.md.
 
 - Seuls les hosts loopback `127.0.0.1`, `::1`, `localhost` et la base exacte
   `ndolo_next_recipe` sont acceptes par le script.
@@ -167,7 +169,7 @@ schemas et enveloppes inchanges, IDs, tris accentues, dates UTC/microsecondes,
 pivots et compteurs. Comparer avec SQLite sur les memes fixtures et verifier
 le 503 generique/no-store en cas d'indisponibilite.
 
-Resultats locaux constates :
+Resultats historiques du socle (chiffres conserves) :
 
 - npm run check : lint, typage, 341 tests sans serveur externe et build reussis.
 - npm run test:mysql : 72 tests sur MariaDB reel reussis, avec base temporaire
@@ -197,6 +199,23 @@ Resultats locaux constates :
 Ce sont des preuves sur donnees synthetiques locales, pas un test du mobile
 publie ni de Laravel en execution. MySQL 8.4 n'a pas ete lance sur cette machine ;
 la CI ajoutee devra fournir cette preuve complementaire apres publication.
+
+### Verification courante apres messagerie
+
+- npm run check : 2441 tests standards passes, lint, typage et build reussis.
+- Suite MySQL complete : 326 passes, 1 ignore sur 327 (symlink Windows), dont
+  38 cas coeur messagerie MariaDB reel, posts concurrents et expiration apres
+  attente reelle de verrou, block/unmatch, rollback outbox et suppression dans
+  les deux ordres. Garde SELECT simple non bloquante pour A sans lien pendant
+  verrou des profils de B ; ancien deadlock non reproduit.
+- Migration 012 appliquee seulement a la recette ; relance 001-012 et seed
+  verifies identiques, aucun utilisateur/message peuple, aucune migration reecrite.
+- message_events contient trois marqueurs atomiques avec le message, sans worker
+  ni livraison. Garde de suppression metadata 012 stricte : 503 avant effets
+  destructifs si contenu/events partages lies, aucune cascade partagee ajoutee.
+
+Les bases temporaires de tests ne sont ni la recette ni la production. Les
+resultats auth HTTP et la regression sociale encore a confirmer sont dans reprise.md.
 
 ## Secrets et production
 

@@ -19,6 +19,7 @@ import eighth from "../migrations/mysql/008-password-recovery.json" with { type:
 import ninth from "../migrations/mysql/009-account-deletion.json" with { type: "json" };
 import tenth from "../migrations/mysql/010-social-auth.json" with { type: "json" };
 import eleventh from "../migrations/mysql/011-matching.json" with { type: "json" };
+import twelfth from "../migrations/mysql/012-messaging.json" with { type: "json" };
 import references from "../tests/fixtures/public-references.json" with { type: "json" };
 import accounts from "../tests/fixtures/auth-me.json" with { type: "json" };
 import passwords from "../tests/fixtures/php-passwords.json" with { type: "json" };
@@ -134,7 +135,7 @@ export async function createAuthHttpFixture({ socialJwksOrigin } = {}) {
     await admin.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
     created = true;
     await admin.query(`USE \`${database}\``);
-    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth, ...sixth, ...seventh, ...eighth, ...ninth, ...tenth, ...eleventh]) await admin.query(sql);
+    for (const sql of [...first, ...second, ...third, ...fourth, ...fifth, ...sixth, ...seventh, ...eighth, ...ninth, ...tenth, ...eleventh, ...twelfth]) await admin.query(sql);
     schemaReady = true;
     await admin.query("INSERT INTO professions (id,name) VALUES (42,'Architecte')");
     for (const sql of [...references.data, ...accounts.data]) await admin.query(sql);

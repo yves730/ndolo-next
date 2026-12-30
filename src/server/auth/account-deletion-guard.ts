@@ -26,6 +26,8 @@ const tableColumns: Record<string, string> = {
   auth_account_deletions: "id created_at",
   user_matches: "id profile_id matched_profile_id match_score status message matched_at created_at updated_at deleted_at",
   matching_events: "id event_type match_id sender_profile_id recipient_user_id created_at processed_at",
+  messages: "id sender_profile_id receiver_profile_id match_id content message_type attachments is_read is_blocked delivery_status read_at delivered_at created_at updated_at deleted_at",
+  message_events: "id event_type message_id recipient_user_id available_at created_at processed_at",
   professions: "id name created_at updated_at",
   interests: "id name slug description icon color category is_active sort_order created_at updated_at",
   personality_traits: "id label emoji created_at updated_at",
@@ -69,6 +71,11 @@ const foreignKeys = [
   ["matching_events", "match_id", "user_matches", "CASCADE"],
   ["matching_events", "sender_profile_id", "profiles", "CASCADE"],
   ["matching_events", "recipient_user_id", "users", "CASCADE"],
+  ["messages", "sender_profile_id", "profiles", "CASCADE"],
+  ["messages", "receiver_profile_id", "profiles", "CASCADE"],
+  ["messages", "match_id", "user_matches", "SET NULL"],
+  ["message_events", "message_id", "messages", "CASCADE"],
+  ["message_events", "recipient_user_id", "users", "CASCADE"],
 ].map(([table, column, target, rule]) => JSON.stringify([table, column, target, "id", rule]));
 
 // Requires trusted, fully visible metadata and no concurrent DDL through deletion commit.

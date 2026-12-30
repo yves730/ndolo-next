@@ -106,3 +106,19 @@ les deux directions (archives incluses) sont retires avant les profils. Les
 paires et events sans lien avec le compte restent presents. Rollback, FK et course
 reelle matching/suppression sont verifies sur SQLite/MariaDB ; cela n'active ni
 la suppression en production ni une politique de retention des futurs messages.
+
+## Extension messagerie 012
+
+La garde connait maintenant strictement la metadata de messages/message_events
+de 012, sans autoriser une nouvelle cascade du contenu partage. Si des messages
+ou events lies au compte/profils/matchs propres seraient affectes, elle refuse
+503 avant tout effet destructif. Le parcours sans messages reste inchange.
+ACCOUNT_DELETION_ENABLED reste off par defaut et la production bloquee ; aucun
+algorithme de retention/effacement du contenu partage n'est decide dans ce lot.
+
+Les regressions SQLite/MariaDB couvrent les deux ordres envoi/suppression et le
+rollback outbox. Sur MariaDB reel, supprimer A sans lien pendant que B tient ses
+profils prouve le SELECT simple de garde non bloquant. L'ancien deadlock n'a pas
+ete reproduit : ne pas annoncer sa reproduction ni une correction ainsi demontree.
+Suite MySQL complete du lot : 326 passes, 1 ignore sur 327, dont 38 cas coeur
+messagerie. Les chiffres precedents restent ceux des jalons historiques.

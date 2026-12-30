@@ -3,7 +3,9 @@
 ## Portee et niveau de preuve
 
 Comparaison statique du code de `../RaiNdolo` et `../Ndolo-Mobile`.
-Aucun appel production, aucune execution de Laravel, aucun secret ou dump lu.
+Aucun appel production, aucun secret ou dump lu. Les tableaux restent l'audit
+historique ; depuis, une sonde PHP independante du filtre et un oracle Unicode
+Trim Laravel 12.76 ont ete executes, sans parite HTTP applicative globale.
 Les comportements deployes et les versions mobiles distribuees restent inconnus.
 La matrice est priorisee : ce n'est pas encore l'inventaire exhaustif de toutes
 les routes administratives, generees ou internes de Laravel.
@@ -210,5 +212,28 @@ racine sont ajoutes sans supprimer data legacy. Trois parcours HTTP supplementai
 chargent les vrais services mobiles. Who-liked-me conserve sa liste legacy,
 pas un faux objet Premium. Orientation des profils et unicite archivee gardees,
 notifications en outbox seulement. Voir matching.md ; messagerie/temps reel ensuite.
+
+Messagerie HTTP maintenant implementee localement : POST /messages,
+GET /messages/conversations et GET /messages/conversation/{matchId}. Envoi
+pending/accepted sans quota trois conversations applique ni gate Premium, sur
+instruction de conserver les regles. Texte/prayer/verse seulement ; medias et
+attachments non vides 422. Filtre source et erreurs exactes verifies par sonde
+PHP, Unicode Trim par oracle Laravel 12.76 ; bypass telephone connu et faux
+positifs larges conserves, pas de parite HTTP Laravel globale.
+
+Liste legacy enrichie du MatchResponse mobile sans changer son orientation,
+conv.id racine chaine. Historique complet, page/per_page ignores comme source,
+aucun auto-read. Online Carbon 3 signe/dates futures et fallback photo preserves ;
+tri messages.id qualifie. Repetitions de texte non dedupliquees, pas d'exactly-once.
+messages/message_events (012) gardent trois marqueurs atomiques broadcast,
+notification et reminder a 15 minutes : sent signifie queue, pas recu/livre.
+Aucun worker reseau. Le douzieme test HTTP charge le vrai messagesService
+inchange, sans UI Expo ni correction du mismatch auth Redux user.id/profile.id.
+
+GET unread-count et read/delivered restent a definir, puis typing/temps reel et
+broadcast auth. DELETE inbox ambigu, instant Premium, sanctions/moderation et
+livraison sont hors lot, sans faux succes ni politique de retention inventee.
+La suppression pilote refuse 503 avant effets destructifs en presence de messages
+ou events partages lies ; aucun effacement par cascade ajoute. Voir messaging.md.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

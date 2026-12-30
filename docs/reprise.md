@@ -1,19 +1,20 @@
-# Point de reprise - decouverte et matching
+# Point de reprise - messagerie HTTP
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : decouverte, deux scores,
-swipes et gestion des matchs. Trois corrections techniques autorisees : foi,
+adapter le backend au mobile existant. Dernier lot : envoi texte/prayer/verse,
+conversations et historique HTTP. Le matching conserve ses trois corrections : foi,
 comparaison ville/pays et objectif chaine. Poids et filtres restent ceux audites.
 La consultation conserve ses champs/regles Laravel sans nouveau filtre. Les lots precedents restent valides,
 social non branche en UI et suppression locale/off par defaut.
 
-- npm run check : 2117 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 272 passes, 1 ignore sur 273 (privilege symlink fichier
+- npm run check : 2441 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 326 passes, 1 ignore sur 327 (privilege symlink fichier
   Windows absent). Les tests de jonctions de repertoire passent.
-- npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 11 tests avec services mobiles existants,
+- npm run test:auth:http : passe en relance isolee apres un premier echec technique
+  lors d'une invocation concurrente ; cause inconnue, aucun detail brut publie.
+- npm run test:mobile-contract : 12 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
   medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
   preferences et localisation relus en SQL et apres redemarrage du serveur.
@@ -31,11 +32,14 @@ social non branche en UI et suppression locale/off par defaut.
   preferences et consultation source sans nouveau filtre. Aucun mobile modifie.
   Trois parcours matching supplementaires : getProfiles/like/pass, likeBack
   reciproque, demandes/accept/decline/recents, blocages, unmatch et restart.
-- Suite sociale HTTP complete : 21 passes avec SOCIAL_POSTMAN_TEST=1, dont 2 cas
+  Le douzieme charge le vrai messagesService inchange en HTTP. Aucun ecran Expo ;
+  mismatch auth Redux user.id/profile.id connu, non corrige.
+- Regression sociale apres messagerie : 21 passes avec SOCIAL_POSTMAN_TEST=1, dont 2 cas
   Postman effectifs et events request pour les deux membres. JWKS locaux et
   preuves de test signees via jose, pas de connexion reelle Google/Apple.
-- Migration 011 appliquee a la recette ; 001-011 et seed public relances :
-  checksums identiques, rien rejoue. 001-010 non modifiees.
+- Migration 012 appliquee seulement a la recette ; 001-012 et seed public relances :
+  checksums identiques, rien rejoue. 001-011 non modifiees ; 012 aussi immutable.
+  Aucun utilisateur/message peuple.
 - Relecture : READ COMMITTED pour PUT seul evite l'ancien snapshot apres attente
   d'authentification ; tests avec barriere sur reponses/pivots, meme pour {}.
 - Relecture photos : equite des reprises apres echec, protection des repertoires
@@ -58,6 +62,12 @@ social non branche en UI et suppression locale/off par defaut.
   participants verrouilles dans l'ordre numerique avant profils/relations.
   23 cas MariaDB matching, reciproques/repetitions concurrents, rollback outbox,
   expiration/revocation apres attente reelle et suppression sans toucher aux tiers.
+- Messagerie : 38 cas coeur MariaDB reels, posts concurrents, expiration apres
+  attente de verrou, block/unmatch, rollback outbox et suppression dans les deux ordres.
+  Suppression de A sans lien alors que B tient ses profils : SELECT de garde non
+  bloquant prouve ; ancien deadlock non reproduit, aucune reproduction revendiquee.
+- Sonde PHP independante des erreurs exactes du filtre et oracle Unicode Trim
+  Laravel 12.76 executes ; pas de parite applicative HTTP Laravel globale.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
@@ -83,10 +93,12 @@ de grandeur d'environ un tiers n'est pas recalcule sans matrice ponderee actuali
 - Consultation d'un autre profil : GET /profiles/{id}, source conservee.
 - Decouverte, like/pass, listes de demandes/matchs/recents/likes, accept/decline,
   block/unmatch et outbox durable ; voir matching.md pour les limites.
+- Trois routes messagerie : POST /messages, GET /messages/conversations et
+  GET /messages/conversation/{matchId} ; voir messaging.md.
 
 Sante et deux chemins medias exclus de ce comptage. Restent notamment
 extension de suppression aux domaines futurs, activation sociale reelle,
-moderation, messagerie/temps reel, livraison de notifications, paiements/abonnements,
+moderation, read/non-lus et temps reel, livraison de notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
 ## Reserves de mise en production
@@ -158,20 +170,32 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
   unmatch peut retourner 503. Aucune restauration ni retention de conversation devinee.
 - matching_events marque une notification a livrer, pas un mail/push envoye.
   Livraison, retention, volume du classement sans plafond et quotas restent a qualifier.
+- Messagerie : pending/accepted conserves, pas de quota trois conversations ni
+  gate Premium ; texte/prayer/verse seulement, image/audio/attachments non vides 422.
+  Filtre source garde avec bypass telephone connu et faux positifs larges.
+- DTO legacy + MatchResponse conserve l'orientation matching, conv.id chaine ;
+  historique complet, page/per_page ignores, aucun auto-read. delivery_status sent
+  et trois marqueurs message_events atomiques signifient queue, pas livraison.
+  Aucun worker ; repetitions de texte non dedupliquees, pas d'exactly-once.
+- JSON partage : 64 KiB/cinq secondes, quatre POST simultanes maximum et 429
+  technique, pas un rate limit metier. Online Carbon 3 signe/dates futures garde.
+- Suppression pilote refuse 503 avant effets destructifs si messages/events lies ;
+  sans messages, parcours inchange. Metadata 012 stricte, aucune cascade partagee.
 
 ## Prochain lot
 
 La page web de reset seule est consignee dans reste-a-faire-hors-existant.md,
 a construire avec le front ; aucun autre manque n'est ajoute a cette liste.
 
-Lot matching termine localement. Suite naturelle : auditer messagerie et temps
-reel (routes, droits, conversations, read/unread, fournisseur), sans commencer une
-nouvelle implementation ni modifier les regles sans cadrage. Aucun nouveau manque
-n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure.
+Matching et premier lot messagerie HTTP termines localement. Suite : definir
+GET /messages/unread-count et read/delivered, puis typing, temps reel et broadcast
+auth. DELETE inbox reste ambigu ; instant Premium, sanctions, moderation et
+workers de livraison restent pour d'autres lots. Aucun faux succes de route
+absente ni algorithme de retention decide. Voir messaging.md.
 Toute extension de domaine devra mettre a jour la suppression et ses politiques,
 pas simplement contourner la garde du graphe.
 
 Garder user.id et profile.id distincts ; tester acces croises et transactions
-sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-011 deja
+sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-012 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
 exposition publique. Voir matching.md, other-profile.md, social-auth.md et account-deletion.md.

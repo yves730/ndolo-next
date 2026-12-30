@@ -16,6 +16,24 @@
       "sanctumBearer": { "type": "http", "scheme": "bearer", "description": "Sanctum personal access token. Managed tokens also require an active linked family and matching password fingerprint; mobile_session without its bridge is denied. No cookie session support." }
     },
     "schemas": {
+      "MessageInput": {
+        "type": "object", "required": ["match_id", "receiver_profile_id", "content"],
+        "description": "Text HTTP only. Laravel 12.76 Unicode/invisible-character trimming and empty-to-null normalization occur before validation; runtime counts Unicode code points. Unknown fields are ignored, never persisted; sender and status are server-derived. Pending or accepted match and exact receiver are revalidated under write locks. Source conversation quota is advisory, not a POST gate; no Premium prerequisite. Maximum JSON body 65536 bytes and five seconds to read, after credential verification. At most four active POST requests per process (technical capacity only).",
+        "properties": {
+          "match_id": { "$ref": "#/components/schemas/MessageParticipantId" },
+          "receiver_profile_id": { "$ref": "#/components/schemas/MessageParticipantId" },
+          "content": { "type": "string", "minLength": 1, "maxLength": 2000, "description": "Source content filter enforced; rejected content gives 422." },
+          "message_type": { "enum": ["text", "prayer", "verse"], "default": "text" },
+          "attachments": { "type": "array", "maxItems": 0, "items": false, "description": "Only an empty array is supported; nonempty attachments and image/audio message types give 422, never fake delivery." }
+        }
+      },
+      "MessageParticipantId": {
+        "description": "Match/profile namespace, not user ID. Positive safe integer or decimal string (leading zeroes accepted); runtime trims string inputs.",
+        "anyOf": [
+          { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          { "type": "string", "pattern": "^0*[1-9][0-9]*$" }
+        ]
+      },
       "AccountCredentials": {
         "type": "object",
         "$ref": "#/components/schemas/AccountCredentialFields",
@@ -389,6 +407,77 @@
       }
     },
     "responses": {
+      "MessagingConversations": {
+        "description": "Legacy conversation fields plus full mobile MatchResponse fields. Match id is a string; profile IDs are not user IDs. Accepted plus pending with a visible last message; source order retained. All query fields ignored, no pagination. Nested consultation profiles retain all existing fields, with optional main photo only in this DTO. No fabricated Premium or unread-count endpoint.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "./messaging-responses.schema.json#/$defs/conversations" },
+          "example": { "success": true, "data": [{
+            "id": "91", "profile": null, "matchedProfile": {
+              "id": 802, "firstName": "Synthetic", "lastName": "Member", "fullName": "Synthetic Member",
+              "gender": "male", "genderLabel": "Homme", "maritalStatus": "single", "maritalStatusLabel": "Celibataire",
+              "marriageIntention": null, "marriageIntentionLabel": null, "dateOfBirth": "1994-06-15T00:00:00.000000Z",
+              "age": 31, "height": null, "bio": null, "favoriteBibleVerse": null, "denomination": null,
+              "faithLevel": null, "faithLevelLabel": null, "churchName": null, "location": null,
+              "locationDisplay": "Non specifiee", "locationPrecise": false, "profession": null,
+              "educationLevel": null, "educationLevelLabel": null,
+              "profileImage": "http://localhost:3000/storage/profile-photos/synthetic.jpg",
+              "photos": [{ "id": 42, "url": "http://localhost:3000/storage/profile-photos/synthetic.jpg", "thumbnailUrl": null,
+                "isMain": true, "order": 0, "createdAt": "2026-01-01T00:00:00.000000Z" }],
+              "photo": { "id": 42, "url": "http://localhost:3000/storage/profile-photos/synthetic.jpg", "thumbnailUrl": null,
+                "isMain": true, "order": 0, "createdAt": "2026-01-01T00:00:00.000000Z" },
+              "photoCount": 1, "interests": [], "interestCount": 0, "lookingForGender": null, "lookingForGenderLabel": null,
+              "minAgePreference": null, "maxAgePreference": null, "relationshipGoals": [], "isActive": true,
+              "isVerified": false, "createdAt": "2026-01-01T00:00:00.000000Z", "updatedAt": "2026-01-01T00:00:00.000000Z"
+            }, "matchScore": 65,
+            "status": "accepted", "statusLabel": "Accept\u00e9", "message": null,
+            "matchedAt": "2026-01-02T03:04:05.000000Z", "isAccepted": true, "isPending": false,
+            "isDeclined": false, "isBlocked": false, "createdAt": null, "updatedAt": null,
+            "user": { "id": "802", "firstName": "Synthetic", "lastName": "Member", "profileImage": "http://localhost:3000/storage/profile-photos/synthetic.jpg", "isOnline": false },
+            "lastMessage": "Bonjour", "content": "Bonjour", "timestamp": "03:04", "unreadCount": 1, "isToday": true
+          }] }
+        } }
+      },
+      "MessagingHistory": {
+        "description": "Complete visible source history in chronological order; no page/per_page truncation, all query fields ignored. GET never marks read. Participants may consult declined/blocked matches; missing, archived or foreign match gives 403. Raw numeric message/sender/receiver IDs, not nested SQL relations.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "./messaging-responses.schema.json#/$defs/history" },
+          "example": { "success": true, "messages": [{ "id": 7, "content": "Bonjour", "sender_id": 801, "receiver_id": 802,
+            "is_blocked": false, "is_read": false, "message_type": "text", "created_at": "2026-01-02T03:04:05.000000Z" }] }
+        } }
+      },
+      "MessagingSent": {
+        "description": "201 after atomic message/outbox commit. Explicit public snake_case message plus source data summary. delivery_status sent means queued, not delivered/received; no network worker enabled. No text deduplication or exactly-once guarantee. Service wrappers consume these exact envelopes; no extra data nesting, Premium flag or quota gate.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "./messaging-responses.schema.json#/$defs/sent" },
+          "example": { "success": true, "message": {
+            "id": 7, "sender_profile_id": 801, "receiver_profile_id": 802, "match_id": 91,
+            "content": "Bonjour", "message_type": "text", "attachments": [], "is_read": false, "is_blocked": false,
+            "delivery_status": "sent", "read_at": null, "delivered_at": null, "deleted_at": null,
+            "created_at": "2026-01-02T03:04:05.000000Z", "updated_at": "2026-01-02T03:04:05.000000Z"
+          }, "data": { "id": 7, "content": "Bonjour", "is_blocked": false, "created_at": "2026-01-02T03:04:05.000000Z" } }
+        } }
+      },
+      "MessagingFailure": {
+        "description": "Safe domain failure: missing own profile 400, inaccessible history 403, storage/context changed 409. Status and structured body retained; no raw exceptions.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./messaging-responses.schema.json#/$defs/failure" },
+          "example": { "success": false, "message": "Profil non configure" } } }
+      },
+      "MessagingValidation": {
+        "description": "Invalid input, unsupported media/attachments, wrong match/receiver/status or filtered content. No business quota or Premium gate.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./messaging-responses.schema.json#/$defs/validation" },
+          "example": { "success": false, "message": "Les donnees fournies sont invalides.", "errors": { "content": ["Le contenu du message est invalide."] } } } }
+      },
+      "MessagingCapacity": {
+        "description": "Four active POST requests per process already occupied. Technical capacity, not a per-account/business conversation quota. Slots released on every outcome.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "Retry-After": { "schema": { "type": "string", "const": "1" } } },
+        "content": { "application/json": { "schema": { "$ref": "./messaging-responses.schema.json#/$defs/failure" },
+          "example": { "success": false, "message": "Reessayez plus tard." } } }
+      },
       "MatchingDiscovery": {
         "description": "PotentialMatch DTO, not the full consultation profile. Preserve separate scoring weights and source filters: exclude self, inactive/soft-deleted targets and either-direction blocks; keep pending/accepted/declined. Opposite own gender when defined, exact DOB bounds, no new geographic/verified/adult/actor-activity gates. Three explicit technical fixes only: read faith enums correctly, compare city/country without missing methods, treat string goal as one goal. No actual notifications, Premium entitlement or live parity claim.",
         "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
@@ -710,6 +799,58 @@
     }
   },
   "paths": {
+    "/api/v1/messages": {
+      "post": {
+        "operationId": "sendMessage", "summary": "Send text, prayer or verse on an existing match",
+        "security": [{ "sanctumBearer": [] }],
+        "description": "Strict Bearer, actual database credential verification before body read; write service revalidates with a fresh clock after reading. No read/delete/typing/instant/can-message side effects or routes.",
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/MessageInput" },
+          "example": { "match_id": "91", "receiver_profile_id": "802", "content": "Bonjour", "message_type": "text" }
+        } } },
+        "responses": {
+          "201": { "$ref": "#/components/responses/MessagingSent" },
+          "400": { "description": "Malformed JSON/UTF-8 or five-second body timeout. A missing own profile during send is a 422 validation failure.", "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/responses/RegistrationBadJson/content/application~1json/schema" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "$ref": "#/components/responses/MessagingFailure" },
+          "413": { "$ref": "#/components/responses/RegistrationBodyTooLarge" },
+          "415": { "$ref": "#/components/responses/RegistrationUnsupportedMedia" },
+          "422": { "$ref": "#/components/responses/MessagingValidation" },
+          "429": { "$ref": "#/components/responses/MessagingCapacity" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/messages/conversations": {
+      "get": {
+        "operationId": "getMessageConversations", "summary": "List source conversations with mobile fields",
+        "description": "All query parameters ignored; no body read or read mutation.", "security": [{ "sanctumBearer": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MessagingConversations" },
+          "400": { "$ref": "#/components/responses/MessagingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "409": { "$ref": "#/components/responses/MessagingFailure" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/messages/conversation/{matchId}": {
+      "get": {
+        "operationId": "getMessageHistory", "summary": "Read complete source conversation history",
+        "description": "All query parameters, including page/per_page and repeated/bracketed forms, ignored. Does not mark read.",
+        "security": [{ "sanctumBearer": [] }],
+        "parameters": [{ "name": "matchId", "in": "path", "required": true, "description": "Match namespace. Absent, archived, invalid or foreign match gives 403, not 404.", "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MessagingHistory" },
+          "400": { "$ref": "#/components/responses/MessagingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/MessagingFailure" },
+          "409": { "$ref": "#/components/responses/MessagingFailure" },
+          "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/matches": {
       "get": {
         "operationId": "discoverMatches", "summary": "Discover potential matches", "security": [{ "sanctumBearer": [] }],

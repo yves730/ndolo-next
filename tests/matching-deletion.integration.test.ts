@@ -120,7 +120,7 @@ it.each(["DELETE FROM matching_events", "DELETE FROM user_matches", "INSERT INTO
     expect(state()).toEqual(before);
   });
 
-it.each(["payments", "messages", "trigger"])("still refuses unsupported %s without erasing matching data", async (kind) => {
+it.each(["payments", "legacy_messages", "trigger"])("still refuses unsupported %s without erasing matching data", async (kind) => {
   database((db) => db.exec(kind === "trigger"
     ? "CREATE TRIGGER unknown_cleanup AFTER DELETE ON users BEGIN DELETE FROM user_matches; END"
     : `CREATE TABLE ${kind} (id INTEGER PRIMARY KEY, match_id INTEGER REFERENCES user_matches(id) ON DELETE CASCADE)`));

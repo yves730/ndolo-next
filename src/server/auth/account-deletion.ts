@@ -44,6 +44,18 @@ export async function deleteOwnAccount(credential: string, input: AccountDeletio
         WHERE i.user_id=? AND s.user_id<>? LIMIT 1${lock}`, [owner, owner]);
       if (foreignFamilies.length) throw new Error("Account deletion is unavailable");
       const profiles = await db.all<{ id: string }>(`SELECT CAST(id AS CHAR) AS id FROM profiles WHERE user_id=? ORDER BY id${lock}`, [owner]);
+      // The actor lock excludes valid sends; READ COMMITTED sees earlier committed messages.
+      // Do not lock joined peer rows here: simultaneous deletions must not form a lock cycle.
+      const messages = await db.all(`SELECT m.id FROM messages m
+        LEFT JOIN profiles s ON s.id=m.sender_profile_id
+        LEFT JOIN profiles r ON r.id=m.receiver_profile_id
+        LEFT JOIN user_matches x ON x.id=m.match_id
+        LEFT JOIN profiles a ON a.id=x.profile_id
+        LEFT JOIN profiles b ON b.id=x.matched_profile_id
+        WHERE s.user_id=? OR r.user_id=? OR a.user_id=? OR b.user_id=? LIMIT 1`,
+      [owner, owner, owner, owner]);
+      const events = await db.all("SELECT id FROM message_events WHERE recipient_user_id=? LIMIT 1", [owner]);
+      if (messages.length || events.length) throw new Error("Account deletion is unavailable");
       const photos = await db.all<{ path: string; thumbnail_path: string | null }>(`SELECT f.path,f.thumbnail_path
         FROM profile_photos f JOIN profiles p ON p.id=f.profile_id WHERE p.user_id=? ORDER BY f.id${lock}`, [owner]);
       const proofs = await db.all<{ id: string }>(`SELECT id FROM auth_password_resets WHERE user_id=? ORDER BY id${lock}`, [owner]);

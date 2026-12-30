@@ -18,6 +18,7 @@ import passwordRecoveryMigration from "../../migrations/mysql/008-password-recov
 import accountDeletionMigration from "../../migrations/mysql/009-account-deletion.json";
 import socialMigration from "../../migrations/mysql/010-social-auth.json";
 import matchingMigration from "../../migrations/mysql/011-matching.json";
+import messagingMigration from "../../migrations/mysql/012-messaging.json";
 import socialFixture from "../fixtures/social-auth-schema.json";
 import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
@@ -96,7 +97,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration, ...passwordRecoveryMigration, ...accountDeletionMigration, ...socialMigration, ...matchingMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration, ...passwordRecoveryMigration, ...accountDeletionMigration, ...socialMigration, ...matchingMigration, ...messagingMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -110,7 +111,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ["matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
+  for (const table of ["message_events", "messages", "matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
   selectMysql();
   vi.stubEnv("DB_URL", undefined);
   vi.stubEnv("APP_URL", "http://localhost:3000");
@@ -122,6 +123,7 @@ beforeEach(async () => {
   // A previous test intentionally reaches unsigned BIGINT max; reset only our empty test tables.
   await admin!.query("ALTER TABLE personal_access_tokens AUTO_INCREMENT = 1");
   await admin!.query("ALTER TABLE users AUTO_INCREMENT = 1");
+  await admin!.query("ALTER TABLE messages AUTO_INCREMENT = 1");
   await admin!.query("INSERT INTO professions (id,name) VALUES (103,'Medecin'),(42,'Architecte'),(7,'Ingenieur')");
   for (const statement of fixture.data) await admin!.query(statement);
   directory = mkdtempSync(join(tmpdir(), "ndolo-mysql-parity-"));
@@ -306,6 +308,92 @@ it("matching migration 011 enforces directed archival uniqueness, queued event i
   expect((await admin!.query<RowDataPacket[]>("SELECT * FROM user_matches"))[0]).toEqual([]);
   expect((await admin!.query<RowDataPacket[]>("SELECT * FROM matching_events"))[0]).toEqual([]);
   expect((await admin!.query<RowDataPacket[]>("SELECT id FROM profiles WHERE id=802"))[0]).toHaveLength(1);
+});
+
+it("messaging 012 preserves source columns, unsigned identities, enums, precision and indexes", async () => {
+  await seedMe();
+  const [columns] = await admin!.execute<RowDataPacket[]>(`SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE,
+    DATETIME_PRECISION,CHARACTER_SET_NAME,COLLATION_NAME FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA=? AND TABLE_NAME IN ('messages','message_events')`, [databaseName]);
+  for (const [table, names] of [["messages", ["id","sender_profile_id","receiver_profile_id","match_id"]],
+    ["message_events", ["message_id","recipient_user_id"]]] as const) {
+    for (const name of names) expect(columns.find((row) => row.TABLE_NAME === table && row.COLUMN_NAME === name)?.COLUMN_TYPE).toMatch(/^bigint(?:\(20\))? unsigned$/);
+  }
+  expect(columns.find((row) => row.TABLE_NAME === "messages" && row.COLUMN_NAME === "message_type")?.COLUMN_TYPE)
+    .toBe("enum('text','image','audio','prayer','verse','system')");
+  expect(columns.find((row) => row.COLUMN_NAME === "delivery_status")?.COLUMN_TYPE)
+    .toBe("enum('pending','sent','delivered','read')");
+  for (const [table, names] of [["messages", ["read_at","delivered_at","created_at","updated_at","deleted_at"]],
+    ["message_events", ["available_at","created_at","processed_at"]]] as const) {
+    for (const name of names) {
+      const column = columns.find((row) => row.TABLE_NAME === table && row.COLUMN_NAME === name);
+      expect(column).toMatchObject({ COLUMN_TYPE: "datetime(6)",
+        IS_NULLABLE: table === "message_events" && name !== "processed_at" ? "NO" : "YES" });
+      expect(Number(column?.DATETIME_PRECISION)).toBe(6);
+    }
+  }
+  for (const name of ["id","event_type"]) expect(columns.find((row) => row.TABLE_NAME === "message_events" && row.COLUMN_NAME === name))
+    .toMatchObject({ COLUMN_TYPE: name === "id" ? "char(36)" : "varchar(16)", CHARACTER_SET_NAME: "ascii", COLLATION_NAME: "ascii_bin" });
+  const [indexes] = await admin!.query<RowDataPacket[]>("SHOW INDEX FROM messages");
+  for (const [name, fields] of Object.entries({
+    messages_sender_profile_id_receiver_profile_id_index: ["sender_profile_id","receiver_profile_id"],
+    messages_receiver_profile_id_is_read_index: ["receiver_profile_id","is_read"],
+    messages_match_id_created_at_index: ["match_id","created_at"],
+  })) expect(indexes.filter((row) => row.Key_name === name).sort((a,b) => a.Seq_in_index - b.Seq_in_index).map((row) => row.Column_name)).toEqual(fields);
+  await admin!.query("INSERT INTO messages (id,sender_profile_id,receiver_profile_id,content) VALUES (1,801,802,'Synthetic source content')");
+  expect((await admin!.query<RowDataPacket[]>(`SELECT message_type,attachments,is_read,is_blocked,delivery_status,
+    read_at,delivered_at,created_at,updated_at,deleted_at,match_id FROM messages`))[0]).toEqual([{
+    message_type: "text", attachments: null, is_read: 0, is_blocked: 0, delivery_status: "pending", read_at: null,
+    delivered_at: null, created_at: null, updated_at: null, deleted_at: null, match_id: null,
+  }]);
+  for (const column of ["sender_profile_id","receiver_profile_id","match_id"]) {
+    await expect(admin!.query(`UPDATE messages SET ${column}=999`)).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
+  }
+  const [[mode]] = await admin!.query<RowDataPacket[]>("SELECT @@SESSION.sql_mode AS value");
+  await admin!.query("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+  try {
+    await expect(admin!.query("UPDATE messages SET content=NULL")).rejects.toMatchObject({ code: "ER_BAD_NULL_ERROR" });
+    for (const column of ["message_type", "delivery_status"]) await expect(admin!.query(`UPDATE messages SET ${column}='invalid'`)).rejects.toThrow();
+    await expect(admin!.query("UPDATE messages SET attachments='invalid-json'")).rejects.toThrow();
+  } finally { await admin!.execute("SET SESSION sql_mode = ?", [mode.value]); }
+  await admin!.query(`UPDATE messages SET attachments='{"synthetic":true}',read_at='2026-01-02 03:04:05.123456',
+    delivered_at='2026-01-02 03:04:05.654321' WHERE id=1`);
+  expect((await admin!.query<RowDataPacket[]>("SELECT read_at,delivered_at FROM messages"))[0])
+    .toEqual([{ read_at: "2026-01-02 03:04:05.123456", delivered_at: "2026-01-02 03:04:05.654321" }]);
+  const big = "18446744073709551615";
+  await admin!.execute("INSERT INTO messages (id,sender_profile_id,receiver_profile_id,content) VALUES (?,801,802,'Unsigned max')", [big]);
+  expect((await admin!.query<RowDataPacket[]>("SELECT id FROM messages ORDER BY id DESC LIMIT 1"))[0]).toEqual([{ id: big }]);
+});
+
+it("messaging 012 enforces future event uniqueness, nullable recipients and all five FK delete rules", async () => {
+  await seedMe();
+  await admin!.query("INSERT INTO user_matches (id,profile_id,matched_profile_id) VALUES (1,801,802)");
+  await admin!.query("INSERT INTO messages (id,sender_profile_id,receiver_profile_id,match_id,content) VALUES (1,801,802,1,'Synthetic shared content')");
+  const insert = (id: string, type: string, message: number, recipient: number | null) => admin!.execute(`INSERT INTO message_events
+    (id,event_type,message_id,recipient_user_id,available_at,created_at) VALUES (?,?,?,?,?,?)`,
+  [id, type, message, recipient, "2026-01-02 03:19:05.123456", "2026-01-02 03:04:05.123456"]);
+  await insert("00000000-0000-4000-8000-000000000001", "broadcast", 1, null);
+  await expect(insert("00000000-0000-4000-8000-000000000002", "broadcast", 1, 702)).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
+  await expect(insert("00000000-0000-4000-8000-000000000003", "notification", 999, 702)).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
+  await expect(insert("00000000-0000-4000-8000-000000000004", "notification", 1, 999)).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
+  await insert("00000000-0000-4000-8000-000000000005", "notification", 1, 702);
+  expect((await admin!.query<RowDataPacket[]>("SELECT available_at,created_at,processed_at FROM message_events ORDER BY id"))[0])
+    .toEqual(Array(2).fill({ available_at: "2026-01-02 03:19:05.123456", created_at: "2026-01-02 03:04:05.123456", processed_at: null }));
+  await admin!.query("DELETE FROM users WHERE id=702");
+  expect((await admin!.query<RowDataPacket[]>("SELECT event_type,recipient_user_id FROM message_events"))[0])
+    .toEqual([{ event_type: "broadcast", recipient_user_id: null }]);
+  await admin!.query("DELETE FROM user_matches WHERE id=1");
+  expect((await admin!.query<RowDataPacket[]>("SELECT match_id FROM messages"))[0]).toEqual([{ match_id: null }]);
+  await admin!.query("DELETE FROM messages WHERE id=1");
+  expect((await admin!.query<RowDataPacket[]>("SELECT * FROM message_events"))[0]).toEqual([]);
+  for (const profile of [801,802]) {
+    await admin!.query("INSERT INTO messages (id,sender_profile_id,receiver_profile_id,content) VALUES (1,801,802,'Synthetic cascade')");
+    await insert("00000000-0000-4000-8000-000000000006", "broadcast", 1, null);
+    await admin!.query(`DELETE FROM profiles WHERE id=${profile}`);
+    expect((await admin!.query<RowDataPacket[]>("SELECT * FROM messages"))[0]).toEqual([]);
+    expect((await admin!.query<RowDataPacket[]>("SELECT * FROM message_events"))[0]).toEqual([]);
+    if (profile === 801) await admin!.query("INSERT INTO profiles (id,user_id) VALUES (801,501)");
+  }
 });
 
 function meRequest(authorization = `Bearer 101|${secret}`) {

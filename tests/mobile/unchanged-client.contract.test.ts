@@ -66,10 +66,26 @@ type MobileMatch = {
 };
 type MobileLikesService = { likeBack(id: string): Promise<MobileLikeResult> };
 type MobileMessagesService = {
+  getConversations(): Promise<MobileConversation[]>;
+  getConversationMessages(id: string, page?: number, perPage?: number): Promise<{ success: boolean; messages: MobileHistoryMessage[] }>;
+  sendMessage(input: { match_id: string; receiver_profile_id: string; content: string;
+    message_type?: "text" | "image" | "audio"; attachments?: string[] }): Promise<MobileSendResult>;
   getRecentMatches(): Promise<MobileMatch[]>;
   getMessageRequests(): Promise<MobileMatch[]>;
   acceptMessageRequest(id: string): Promise<void>;
   declineMessageRequest(id: string): Promise<void>;
+};
+type MobileConversation = Omit<MobileMatch, "id"> & {
+  id: string; content: string | null; lastMessage: string; timestamp: string; unreadCount: number; isToday: boolean;
+  user: { id: string; firstName: string; lastName: string; profileImage: string | null; isOnline: boolean };
+};
+type MobileHistoryMessage = {
+  id: number; content: string; sender_id: number; receiver_id: number; is_blocked: false;
+  is_read: boolean; message_type: string; created_at: string;
+};
+type MobileSendResult = {
+  success: boolean; message: Record<string, unknown>;
+  data: { id: number; content: string; is_blocked: false; created_at: string };
 };
 
 let fixture: Awaited<ReturnType<typeof createAuthHttpFixture>>;
@@ -608,5 +624,138 @@ it("accepts and declines incoming requests through unchanged message helpers ove
     await client.default.delete(`/matches/${toAccept.matchId}`);
     expect((await messagesService.getRecentMatches()).some((match) => String(match.id) === toAccept.matchId)).toBe(false);
     await expect(messagesService.acceptMessageRequest(toAccept.matchId)).rejects.toMatchObject({ statusCode: 404 });
+  } finally { await service.logout(); }
+});
+
+it("sends and reads durable conversations through the unchanged mobile messaging helpers", async () => {
+  const actor = await registerMatchingAccount("MessageActor", "male");
+  const recipient = await registerMatchingAccount("MessageRecipient", "female");
+  const intruder = await registerMatchingAccount("MessageIntruder", "female");
+  await service.login({ email: actor.email, password: actor.password });
+  try {
+    const pending = await discoverService.likeProfile(String(recipient.profile.id));
+    const matchId = pending.matchId;
+    const input = { match_id: matchId, receiver_profile_id: String(recipient.profile.id), content: "Peace and joy today" };
+    expect((await messagesService.getConversations()).some((row) => row.id === matchId)).toBe(false);
+    expect(await messagesService.getConversationMessages(matchId)).toEqual({ success: true, messages: [] });
+
+    const first = await messagesService.sendMessage(input);
+    expect(first).toEqual({ success: true, message: {
+      id: expect.any(Number), sender_profile_id: actor.profile.id, receiver_profile_id: recipient.profile.id,
+      match_id: Number(matchId), content: input.content, message_type: "text", attachments: [],
+      is_read: false, is_blocked: false, delivery_status: "sent", read_at: null, delivered_at: null,
+      created_at: expect.any(String), updated_at: expect.any(String), deleted_at: null,
+    }, data: { id: expect.any(Number), content: input.content, is_blocked: false, created_at: expect.any(String) } });
+    expect(first.message.id).toBe(first.data.id);
+    expect(first.message.created_at).toBe(first.data.created_at);
+    // Identical intentional posts are not an idempotency key.
+    const second = await messagesService.sendMessage(input);
+    expect(second.data.id).not.toBe(first.data.id);
+    const expected = [first, second].map((result) => ({ id: result.data.id, content: input.content,
+      sender_id: actor.profile.id, receiver_id: recipient.profile.id, is_blocked: false,
+      is_read: false, message_type: "text", created_at: result.data.created_at }));
+    expect(await messagesService.getConversationMessages(matchId, 99, 1)).toEqual({ success: true, messages: expected });
+    const outgoing = (await messagesService.getConversations()).find((row) => row.id === matchId);
+    expect(outgoing).toMatchObject({ id: matchId, status: "pending", isPending: true, isAccepted: false,
+      isDeclined: false, isBlocked: false, matchScore: expect.any(Number),
+      profile: { id: actor.profile.id, firstName: "MessageActor" },
+      matchedProfile: { id: recipient.profile.id, firstName: "MessageRecipient" },
+      user: { id: String(recipient.profile.id), firstName: "MessageRecipient", lastName: "MatchingFixture",
+        profileImage: null, isOnline: expect.any(Boolean) },
+      content: input.content, lastMessage: input.content, timestamp: expect.any(String), unreadCount: 0, isToday: expect.any(Boolean),
+      statusLabel: expect.any(String), message: null, matchedAt: null, createdAt: expect.any(String), updatedAt: expect.any(String),
+    });
+    expect((await client.default.get("/messages/conversations")).data).toEqual({ success: true, data: [outgoing] });
+
+    for (const receiver of [intruder.profile.id, recipient.user.id, actor.profile.id]) {
+      await expect(messagesService.sendMessage({ ...input, receiver_profile_id: String(receiver) })).rejects.toMatchObject({ statusCode: 422 });
+    }
+    // Use digits unaffected by the source's substitutions; known filter bypasses are preserved.
+    for (const content of ["synthetic@example.invalid", "+22677788899", "contact", "appel"]) {
+      await expect(messagesService.sendMessage({ ...input, content })).rejects.toMatchObject({ statusCode: 422 });
+    }
+    for (const message_type of ["image", "audio"] as const) {
+      await expect(messagesService.sendMessage({ ...input, message_type })).rejects.toMatchObject({ statusCode: 422 });
+    }
+    await expect(messagesService.sendMessage({ ...input, attachments: ["synthetic-image.jpg"] })).rejects.toMatchObject({ statusCode: 422 });
+
+    await service.logout();
+    await service.login({ email: intruder.email, password: intruder.password });
+    expect(await messagesService.getConversations()).toEqual([]);
+    await expect(messagesService.getConversationMessages(matchId)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(messagesService.sendMessage(input)).rejects.toMatchObject({ statusCode: 422 });
+    await service.logout();
+    await service.login({ email: recipient.email, password: recipient.password });
+    expect(await messagesService.getConversationMessages(matchId, 2, 1)).toEqual({ success: true, messages: expected });
+    expect((await messagesService.getConversations()).find((row) => row.id === matchId)).toMatchObject({
+      id: matchId, profile: { id: actor.profile.id }, matchedProfile: { id: recipient.profile.id },
+      user: { id: String(actor.profile.id), firstName: "MessageActor" }, content: input.content, unreadCount: 2, isPending: true,
+    });
+    const reply = await messagesService.sendMessage({ ...input, receiver_profile_id: String(actor.profile.id), content: "A peaceful evening" });
+    expected.push({ id: reply.data.id, content: reply.data.content, sender_id: recipient.profile.id,
+      receiver_id: actor.profile.id, is_blocked: false, is_read: false, message_type: "text", created_at: reply.data.created_at });
+    for (let index = 0; index < 3; index++) {
+      const pendingReply = await messagesService.sendMessage({ ...input, receiver_profile_id: String(actor.profile.id), content: "A bright morning" });
+      expected.push({ id: pendingReply.data.id, content: pendingReply.data.content, sender_id: recipient.profile.id,
+        receiver_id: actor.profile.id, is_blocked: false, is_read: false, message_type: "text", created_at: pendingReply.data.created_at });
+    }
+    await messagesService.acceptMessageRequest(matchId);
+    // Regular sends have no three-message quota or Premium gate. The mobile union lacks prayer/verse,
+    // so exercise those wire values directly rather than changing or misrepresenting its source.
+    for (const message_type of ["text", "prayer", "verse"] as const) {
+      const response = await client.default.post("/messages", { ...input, receiver_profile_id: String(actor.profile.id),
+        content: "May your day be bright", message_type });
+      expect(response.status).toBe(201);
+      const sent = response.data as MobileSendResult;
+      expect(sent).toMatchObject({ success: true, message: { message_type, delivered_at: null, read_at: null },
+        data: { id: expect.any(Number), content: "May your day be bright", is_blocked: false, created_at: expect.any(String) } });
+      expected.push({ id: sent.data.id, content: sent.data.content, sender_id: recipient.profile.id,
+        receiver_id: actor.profile.id, is_blocked: false, is_read: false, message_type, created_at: sent.data.created_at });
+    }
+    expect(await messagesService.getConversationMessages(matchId, 99, 1)).toEqual({ success: true, messages: expected });
+    const [state] = await fixture.admin.execute(`SELECT id,is_read,read_at,delivered_at,delivery_status FROM messages
+      WHERE match_id=? ORDER BY created_at,id`, [matchId]);
+    expect(state).toHaveLength(expected.length);
+    for (const row of state as Record<string, unknown>[]) expect(row).toMatchObject({
+      is_read: 0, read_at: null, delivered_at: null, delivery_status: "sent",
+    });
+    const [events] = await fixture.admin.execute(`SELECT e.id,e.event_type,e.message_id,e.recipient_user_id,e.available_at,e.processed_at
+      FROM message_events e JOIN messages m ON m.id=e.message_id WHERE m.match_id=? ORDER BY e.id`, [matchId]);
+    expect(events).toHaveLength(expected.length * 3);
+    for (const message of expected) {
+      const queued = (events as Record<string, unknown>[]).filter((event) => Number(event.message_id) === message.id);
+      expect(queued.map((event) => event.event_type).sort()).toEqual(["broadcast", "notification", "reminder"]);
+      for (const event of queued) {
+        expect(event.processed_at).toBeNull();
+        expect(event.recipient_user_id === null ? null : Number(event.recipient_user_id)).toBe(event.event_type === "broadcast"
+          ? null : message.receiver_id === actor.profile.id ? actor.user.id : recipient.user.id);
+      }
+    }
+    await fixture.restart();
+    expect(await messagesService.getConversationMessages(matchId)).toEqual({ success: true, messages: expected });
+    const [persisted] = await fixture.admin.execute(`SELECT id,is_read,read_at,delivered_at,delivery_status FROM messages
+      WHERE match_id=? ORDER BY created_at,id`, [matchId]);
+    const [persistedEvents] = await fixture.admin.execute(`SELECT e.id,e.event_type,e.message_id,e.recipient_user_id,e.available_at,e.processed_at
+      FROM message_events e JOIN messages m ON m.id=e.message_id WHERE m.match_id=? ORDER BY e.id`, [matchId]);
+    expect(persisted).toEqual(state);
+    expect(persistedEvents).toEqual(events);
+    expect((await messagesService.getConversations()).find((row) => row.id === matchId)).toMatchObject({
+      status: "accepted", isAccepted: true, isPending: false, content: expected.at(-1)!.content, unreadCount: 2,
+    });
+    const tokenBeforeDeletion = await client.tokenManager.getToken();
+    await expect(client.default.delete("/auth/delete-account", { data: { password: recipient.password } })).rejects.toMatchObject({ statusCode: 503 });
+    expect(await client.tokenManager.getToken()).toBe(tokenBeforeDeletion);
+    expect((await profileService.getProfile()).id).toBe(recipient.profile.id);
+    await client.default.post(`/matches/${matchId}/block`);
+    await expect(messagesService.sendMessage({ ...input, receiver_profile_id: String(actor.profile.id) })).rejects.toMatchObject({ statusCode: 422 });
+    expect(await messagesService.getConversationMessages(matchId)).toEqual({ success: true, messages: expected });
+    await service.logout();
+    await service.login({ email: actor.email, password: actor.password });
+    await expect(messagesService.sendMessage(input)).rejects.toMatchObject({ statusCode: 422 });
+    expect(await messagesService.getConversationMessages(matchId)).toEqual({ success: true, messages: expected });
+    await client.default.delete(`/matches/${matchId}`);
+    await expect(messagesService.getConversationMessages(matchId)).rejects.toMatchObject({ statusCode: 403 });
+    expect((await messagesService.getConversations()).some((row) => row.id === matchId)).toBe(false);
+    // This is service/HTTP coverage, not Expo/UI coverage: the audited screen compares auth user IDs with profile IDs.
   } finally { await service.logout(); }
 });

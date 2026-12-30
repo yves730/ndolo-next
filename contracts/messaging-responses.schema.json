@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MessagingResponses",
+  "description": "Frozen text HTTP messaging perimeter. Pending/accepted sends, advisory source quota only; no Premium gate. Queue acceptance is not network delivery. Synthetic examples do not establish live mobile/Laravel parity.",
+  "$ref": "#/$defs/conversations",
+  "$defs": {
+    "id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "conversationProfile": {
+      "type": "object",
+      "description": "Reuse the open field groups of the published consultation profile, not its closed wrapper. Only this new DTO permits optional photo; the original consultation/matching profiles stay closed and unchanged.",
+      "allOf": [
+        { "$ref": "./other-profile-response.schema.json#/$defs/otherProfile/allOf/0" },
+        { "$ref": "./other-profile-response.schema.json#/$defs/otherProfile/allOf/1" }
+      ],
+      "properties": { "photo": { "$ref": "./auth-me-response.schema.json#/$defs/photo" } },
+      "unevaluatedProperties": false
+    },
+    "nullableProfile": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/conversationProfile" }] },
+    "conversation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "profile", "matchedProfile", "matchScore", "status", "statusLabel", "message", "matchedAt", "isAccepted", "isPending", "isDeclined", "isBlocked", "createdAt", "updatedAt", "user", "lastMessage", "content", "timestamp", "unreadCount", "isToday"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "profile": { "$ref": "#/$defs/nullableProfile" }, "matchedProfile": { "$ref": "#/$defs/nullableProfile" },
+        "matchScore": { "$ref": "./matching-responses.schema.json#/$defs/userMatch/properties/matchScore" },
+        "status": { "enum": ["pending", "accepted"] },
+        "statusLabel": { "$ref": "./matching-responses.schema.json#/$defs/userMatch/properties/statusLabel" },
+        "message": { "type": ["string", "null"] },
+        "matchedAt": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" },
+        "isAccepted": { "type": "boolean" }, "isPending": { "type": "boolean" },
+        "isDeclined": { "const": false }, "isBlocked": { "const": false },
+        "createdAt": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" },
+        "updatedAt": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" },
+        "user": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "firstName", "lastName", "profileImage", "isOnline"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+            "firstName": { "type": "string" }, "lastName": { "type": "string" },
+            "profileImage": { "type": ["string", "null"] }, "isOnline": { "type": "boolean" }
+          }
+        },
+        "lastMessage": { "type": "string" }, "content": { "type": ["string", "null"] },
+        "timestamp": { "type": "string" }, "unreadCount": { "type": "integer", "minimum": 0 }, "isToday": { "type": "boolean" }
+      }
+    },
+    "conversations": {
+      "type": "object", "additionalProperties": false, "required": ["success", "data"],
+      "properties": { "success": { "const": true }, "data": { "type": "array", "items": { "$ref": "#/$defs/conversation" } } }
+    },
+    "historyMessage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "content", "sender_id", "receiver_id", "is_blocked", "is_read", "message_type", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "content": { "type": "string" },
+        "sender_id": { "$ref": "#/$defs/id" }, "receiver_id": { "$ref": "#/$defs/id" },
+        "is_blocked": { "const": false }, "is_read": { "type": "boolean" },
+        "message_type": { "enum": ["text", "image", "audio", "prayer", "verse", "system"] },
+        "created_at": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" }
+      }
+    },
+    "history": {
+      "type": "object", "additionalProperties": false, "required": ["success", "messages"],
+      "properties": { "success": { "const": true }, "messages": { "type": "array", "items": { "$ref": "#/$defs/historyMessage" } } }
+    },
+    "sentMessage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "sender_profile_id", "receiver_profile_id", "match_id", "content", "message_type", "attachments", "is_read", "is_blocked", "delivery_status", "read_at", "delivered_at", "created_at", "updated_at", "deleted_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "sender_profile_id": { "$ref": "#/$defs/id" },
+        "receiver_profile_id": { "$ref": "#/$defs/id" }, "match_id": { "$ref": "#/$defs/id" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "message_type": { "enum": ["text", "prayer", "verse"] },
+        "attachments": { "type": "array", "maxItems": 0, "items": false },
+        "is_read": { "const": false }, "is_blocked": { "const": false }, "delivery_status": { "const": "sent" },
+        "read_at": { "type": "null" }, "delivered_at": { "type": "null" }, "deleted_at": { "type": "null" },
+        "created_at": { "$ref": "./auth-me-response.schema.json#/$defs/utc6" },
+        "updated_at": { "$ref": "./auth-me-response.schema.json#/$defs/utc6" }
+      }
+    },
+    "sent": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+      "properties": {
+        "success": { "const": true }, "message": { "$ref": "#/$defs/sentMessage" },
+        "data": {
+          "type": "object", "additionalProperties": false, "required": ["id", "content", "is_blocked", "created_at"],
+          "properties": {
+            "id": { "$ref": "#/$defs/id" }, "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+            "is_blocked": { "const": false }, "created_at": { "$ref": "./auth-me-response.schema.json#/$defs/utc6" }
+          }
+        }
+      }
+    },
+    "failure": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message"],
+      "properties": { "success": { "const": false }, "message": { "type": "string" } }
+    },
+    "validation": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message", "errors"],
+      "properties": {
+        "success": { "const": false }, "message": { "type": "string" },
+        "errors": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "array", "minItems": 1, "items": { "type": "string" } } }
+      }
+    }
+  }
+}

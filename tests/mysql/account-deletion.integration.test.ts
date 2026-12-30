@@ -17,6 +17,7 @@ import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
 import migration010 from "../../migrations/mysql/010-social-auth.json";
 import migration011 from "../../migrations/mysql/011-matching.json";
+import migration012 from "../../migrations/mysql/012-messaging.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 import { sessionEmail, sessionHash, sessionPassword } from "../support/session-fixture";
@@ -49,7 +50,8 @@ const root = resolve(process.cwd(), "var", "uploads");
 const preparations: Awaited<ReturnType<typeof images.prepareRegistrationPhotos>>[] = [];
 const tables = ["users", "profiles", "profile_photos", "interest_profile", "personality_trait_profile", "personal_access_tokens",
   "auth_refresh_sessions", "auth_session_access_tokens", "auth_password_resets", "auth_password_mail",
-  "auth_registration_operations", "profile_photo_operations", "profile_photo_cleanup", "auth_account_deletions", "auth_social_identities"];
+  "auth_registration_operations", "profile_photo_operations", "profile_photo_cleanup", "auth_account_deletions", "auth_social_identities",
+  "user_matches", "matching_events", "messages", "message_events"];
 const sharedTables = ["profile_locations", "interests", "personality_traits", "professions", "denominations", "churches",
   "church_practices", "denomination_practices", "settings", "auth_phone_challenges", "auth_social_challenges"];
 let admin: Connection | undefined;
@@ -103,7 +105,7 @@ beforeAll(async () => {
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
   for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005,
-    ...migration006, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011]) await admin.query(sql);
+    ...migration006, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011, ...migration012]) await admin.query(sql);
   png = (await sharp({ create: { width: 32, height: 32, channels: 3, background: "#2468ac" } }).png().toBuffer()).toString("base64");
 });
 afterAll(async () => {
@@ -112,7 +114,7 @@ afterAll(async () => {
   finally { await admin.end(); }
 });
 beforeEach(async () => {
-  for (const table of ["matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
+  for (const table of ["message_events", "messages", "matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
   now = new Date();
   for (const [key, value] of Object.entries({ DB_CONNECTION: "mysql", DB_DATABASE: databaseName, ACCOUNT_DELETION_ENABLED: "true",
     APP_URL: "http://localhost:3000", HASH_DRIVER: "bcrypt", BCRYPT_ROUNDS: "4", PASSWORD_RESET_ENCRYPTION_KEY: "a".repeat(64),
@@ -153,6 +155,167 @@ afterEach(async () => {
 });
 
 describe("own account deletion on isolated migrated MariaDB/MySQL", () => {
+  it.each([
+    [801,802,null,null], [802,801,null,null], [803,802,null,"2026-01-01 00:00:00"],
+    [802,803,null,"2026-01-01 00:00:00"], [802,804,1,null], [802,804,2,"2026-01-01 00:00:00"],
+    [802,804,3,"2026-01-01 00:00:00"],
+  ] as const)("messaging 012 refuses sender=%s receiver=%s match=%s deleted=%s before cleanup", async (sender, receiver, match, deleted) => {
+    const paths = await media();
+    await admin!.query("INSERT INTO profiles (id,user_id) VALUES (804,702)");
+    await admin!.query(`INSERT INTO user_matches (id,profile_id,matched_profile_id,status,deleted_at) VALUES
+      (1,801,802,'pending',NULL),(2,802,803,'blocked','2026-01-01 00:00:00'),(3,803,804,'declined','2026-01-01 00:00:00')`);
+    await admin!.execute(`INSERT INTO messages (id,sender_profile_id,receiver_profile_id,match_id,content,deleted_at)
+      VALUES (1,?,?,?,'Synthetic shared content',?)`, [sender, receiver, match, deleted]);
+    await admin!.execute(`INSERT INTO message_events (id,event_type,message_id,recipient_user_id,available_at,created_at)
+      VALUES (?,'broadcast',1,NULL,?,?)`, [randomUUID(), sqlAuthTime(now), sqlAuthTime(now)]);
+    const before = await state();
+    const writes: string[] = [];
+    const reads: string[] = [];
+    const realWrite = storage.withWriteDatabase;
+    vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async all<T extends Record<string, unknown>>(sql: string, params?: storage.QueryValue[]) {
+        reads.push(sql);
+        if (sql.includes("FROM messages m") || sql.includes("FROM message_events WHERE")) {
+          expect(isolation).toBe("READ COMMITTED");
+          expect(sql).not.toMatch(/FOR UPDATE$/);
+        }
+        return db.all<T>(sql, params);
+      },
+      async run(sql, params) { writes.push(sql); return db.run(sql, params); },
+    }), isolation));
+    const response = await DELETE(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+    expect(writes.some((sql) => /^(DELETE|INSERT INTO profile_photo_cleanup|INSERT INTO auth_account_deletions)/.test(sql))).toBe(false);
+    expect(reads.findIndex((sql) => sql.includes("FROM messages m")))
+      .toBeGreaterThan(reads.indexOf("SELECT password,email FROM users WHERE id=? LIMIT 1 FOR UPDATE"));
+    expect(await state()).toEqual(before);
+    await files(paths, true);
+  });
+
+  it.each(["broadcast", "notification", "reminder"])("messaging 012 refuses legacy inconsistent %s recipients on unrelated messages", async (type) => {
+    const paths = await media();
+    await admin!.query("INSERT INTO profiles (id,user_id) VALUES (804,NULL)");
+    await admin!.query("INSERT INTO messages (id,sender_profile_id,receiver_profile_id,content) VALUES (1,802,804,'Synthetic orphan pair')");
+    await admin!.execute(`INSERT INTO message_events (id,event_type,message_id,recipient_user_id,available_at,created_at,processed_at)
+      VALUES (?,?,1,501,?,?,?)`, [randomUUID(), type, sqlAuthTime(now), sqlAuthTime(now), sqlAuthTime(now)]);
+    const before = await state();
+    const response = await DELETE(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ success: false, message: "Service temporarily unavailable" });
+    expect(await state()).toEqual(before);
+    await files(paths, true);
+  });
+
+  it("messaging 012 permits no-link deletion and rollback without touching peer events or orphan recipients", async () => {
+    const paths = await media();
+    await admin!.query("INSERT INTO profiles (id,user_id) VALUES (804,NULL)");
+    await admin!.query("INSERT INTO user_matches (id,profile_id,matched_profile_id) VALUES (1,801,802),(2,802,804)");
+    await admin!.query("INSERT INTO messages (id,sender_profile_id,receiver_profile_id,match_id,content) VALUES (1,802,804,2,'Synthetic peer content')");
+    for (const [type, recipient] of [["broadcast",null],["notification",702],["reminder",702]] as const) {
+      await admin!.execute(`INSERT INTO message_events (id,event_type,message_id,recipient_user_id,available_at,created_at)
+        VALUES (?,?,1,?,?,?)`, [randomUUID(), type, recipient, sqlAuthTime(now), sqlAuthTime(now)]);
+    }
+    const before = await state();
+    const realWrite = storage.withWriteDatabase;
+    let injected = false;
+    const spy = vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async run(sql, params) {
+        const result = await db.run(sql, params);
+        if (sql.startsWith("DELETE FROM users")) { injected = true; throw new Error("synthetic messaging rollback"); }
+        return result;
+      },
+    }), isolation));
+    await expect(deleteOwnAccount(credential, input, now)).rejects.toThrow("synthetic messaging rollback");
+    expect(injected).toBe(true);
+    expect(await state()).toEqual(before);
+    await files(paths, true);
+    spy.mockRestore();
+    await deleteOwnAccount(credential, input, now);
+    expect(await rows("SELECT * FROM messages ORDER BY 1")).toEqual(before.messages);
+    expect(await rows("SELECT * FROM message_events ORDER BY 1")).toEqual(before.message_events);
+    expect(await rows("SELECT id FROM user_matches ORDER BY 1")).toEqual([{ id: "2" }]);
+    await files(paths, false);
+  });
+
+  it.each(["sender", "receiver"])("messaging 012 sees a committed send after waiting on both participant users as %s", async (role) => {
+    const paths = await media();
+    await admin!.query("INSERT INTO user_matches (id,profile_id,matched_profile_id) VALUES (1,801,802)");
+    let requested!: () => void;
+    const lockRequested = new Promise<void>((resolve) => { requested = resolve; });
+    const realWrite = storage.withWriteDatabase;
+    const writes: string[] = [];
+    vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async all<T extends Record<string, unknown>>(sql: string, params?: storage.QueryValue[]) {
+        const result = db.all<T>(sql, params);
+        if (sql === "SELECT password,email FROM users WHERE id=? LIMIT 1 FOR UPDATE") requested();
+        if (sql.includes("FROM messages m")) {
+          expect(isolation).toBe("READ COMMITTED");
+          expect(sql).not.toMatch(/FOR UPDATE$/);
+        }
+        return result;
+      },
+      async run(sql, params) { writes.push(sql); return db.run(sql, params); },
+    }), isolation));
+    // Model the send contract, not its business implementation: lock both participant users first.
+    await admin!.beginTransaction();
+    await rows("SELECT id FROM users WHERE id IN (501,702) ORDER BY id FOR UPDATE");
+    const pending = Promise.allSettled([deleteOwnAccount(credential, input, now)]);
+    try {
+      await Promise.race([lockRequested, pending.then(() => { throw new Error("Deletion did not request the actor lock"); })]);
+      await admin!.execute(`INSERT INTO messages (id,sender_profile_id,receiver_profile_id,match_id,content)
+        VALUES (1,?,?,1,'Synthetic concurrent send')`, role === "sender" ? [801,802] : [802,801]);
+      await admin!.execute(`INSERT INTO message_events (id,event_type,message_id,recipient_user_id,available_at,created_at)
+        VALUES (?,'broadcast',1,NULL,?,?)`, [randomUUID(), sqlAuthTime(now), sqlAuthTime(now)]);
+      await admin!.commit();
+    } finally { await admin!.rollback(); }
+    const [result] = await pending;
+    expect(result.status).toBe("rejected");
+    if (result.status === "rejected") expect(result.reason).toEqual(new Error("Account deletion is unavailable"));
+    expect(writes.some((sql) => /^(DELETE|INSERT INTO profile_photo_cleanup|INSERT INTO auth_account_deletions)/.test(sql))).toBe(false);
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "1" }]);
+    expect(await rows("SELECT id FROM users WHERE id=501")).toEqual([{ id: "501" }]);
+    expect(await rows("SELECT * FROM profile_photo_cleanup")).toEqual([]);
+    await files(paths, true);
+  });
+
+  it("messaging 012 prevents a send queued behind deletion from restoring shared content", async () => {
+    let locked!: () => void;
+    let release!: () => void;
+    const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const realWrite = storage.withWriteDatabase;
+    vi.spyOn(storage, "withWriteDatabase").mockImplementation((work, isolation) => realWrite((db) => work({ ...db,
+      async all<T extends Record<string, unknown>>(sql: string, params?: storage.QueryValue[]) {
+        const result = await db.all<T>(sql, params);
+        if (sql === "SELECT password,email FROM users WHERE id=? LIMIT 1 FOR UPDATE") {
+          locked();
+          await gate;
+        }
+        return result;
+      },
+    }), isolation));
+    const deletion = Promise.allSettled([deleteOwnAccount(credential, input, now)]);
+    await Promise.race([hasLock, deletion.then(() => { throw new Error("Deletion did not acquire the actor lock"); })]);
+    let participants: RowDataPacket[];
+    try {
+      await admin!.beginTransaction();
+      const sending = rows("SELECT id FROM users WHERE id IN (501,702) ORDER BY id FOR UPDATE");
+      release();
+      participants = await sending;
+      // A sender must revalidate both locked users before resolving profiles or inserting anything.
+      expect(participants).toEqual([{ id: "702" }]);
+      await admin!.rollback();
+    } finally {
+      release();
+      await admin!.rollback();
+    }
+    expect((await deletion)[0].status).toBe("fulfilled");
+    expect(await rows("SELECT * FROM messages")).toEqual([]);
+    expect(await rows("SELECT * FROM message_events")).toEqual([]);
+    expect(await rows("SELECT id FROM users WHERE id=501")).toEqual([]);
+  });
+
   it("enforces HTTP credentials then erases all owned profiles/auth while preserving unrelated data and retrying durable cleanup", async () => {
     const { own, other, proof, paths } = await graph();
     const before = await state();
