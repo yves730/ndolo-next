@@ -511,3 +511,32 @@ le reste a faire hors existant pour le front, sans autre ajout a cette liste.
 
 Prochain lot : profils publics et confidentialite. La liste hors existant reste
 strictement limitee a la page web de reset demandee, sans autres ajouts.
+
+## Lot valide localement : consultation des profils
+
+- [x] Audit et arbitrage utilisateur : fonctionnement/champs/visibilite existants
+  conserves sans nouvelle restriction ; voir other-profile.md.
+- [x] GET /profiles/{id} et projection de consultation implementes.
+- [x] Contrats, SQLite/MariaDB et getProfileDetails mobile verifies.
+- [x] Relecture et documentation finale terminees ; lot pret a publier.
+
+### Resultats et arbitrage conserve
+
+- GET /profiles/{id} cible bien le profil, pas son user. Contrat source conserve :
+  noms, DOB/age, coordonnees meme precision false, religion/eglise, preferences,
+  statuts/timestamps et mainPhoto. Pas de personalityTraits non charge par Laravel.
+- L'utilisateur a explicitement refuse une modification des champs/regles :
+  pas de filtre actif/adulte/match/blocage/viewer sans profil ajoute. Soft-delete
+  et absent restent 404. Ce lot n'annonce pas un renforcement de confidentialite.
+- Projection partagee sans modifier les DTO prives/auth ; pas de nouvelle
+  exposition du fallback brut location_display utilise dans l'edition privee.
+- npm run check : lint, typage, 1640 tests standards et build reussis.
+- npm run test:mysql : 248 passes, 1 ignore (ancien cas symlink fichier Windows).
+- npm run test:mobile-contract : 8 parcours passes, getProfileDetails/resolveImageUrl
+  reels charges sans modification du mobile. Cas de visibilite source verifies.
+- npm run test:auth:http et suite sociale/Postman (21) repasses. Aucune migration.
+- Relecture : limite technique des IDs de DTO hors entier sur JS reste documentee
+  et testee en refus 503 sans arrondi ; pas de support BIGINT de reponse revendique.
+
+Prochain lot : decouverte et matching. Aucun nouvel ajout dans la liste hors
+existant, toujours limitee a la page reset demandee.

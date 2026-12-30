@@ -11,6 +11,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: "@/config/api", replacement: path("../Ndolo-Mobile/config/api.ts") },
+      { find: "@/utils/imageUrl", replacement: path("../Ndolo-Mobile/utils/imageUrl.ts") },
       { find: "@react-native-async-storage/async-storage", replacement: path("./tests/support/mobile-storage.ts") },
       { find: "axios", replacement: path("./node_modules/axios/index.js") },
       { find: "@", replacement: path("./src") },

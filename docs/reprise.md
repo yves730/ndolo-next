@@ -1,18 +1,18 @@
-# Point de reprise - connexions sociales
+# Point de reprise - consultation des profils
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : protocole OIDC Google/Apple,
-liaison explicite et sessions sociales, POST profil d'onboarding authentifie.
-Pas de frontend social branche, les helpers sans preuve restent refuses. Les
-lots precedents restent valides, suppression toujours locale/off par defaut.
+adapter le backend au mobile existant. Dernier lot : GET /profiles/{id} et adapter
+getProfileDetails, avec champs/regles Laravel conserves sur instruction explicite.
+Pas de nouveau filtre de confidentialite. Les lots precedents restent valides,
+social non branche en UI et suppression locale/off par defaut.
 
-- npm run check : 1597 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 205 passes, 1 ignore sur 206 (privilege symlink fichier
+- npm run check : 1640 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 248 passes, 1 ignore sur 249 (privilege symlink fichier
   Windows absent). Les tests de jonctions de repertoire passent.
 - npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 7 tests avec services mobiles existants,
+- npm run test:mobile-contract : 8 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
   medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
   preferences et localisation relus en SQL et apres redemarrage du serveur.
@@ -24,8 +24,10 @@ lots precedents restent valides, suppression toujours locale/off par defaut.
   Payload web de suppression, SQL/jobs/photos verifies, anciens acces,
   refresh et preuve reset refuses, credentials mobiles effaces et autre compte
   toujours utilisable apres restart. Ce n'est pas une recette d'ecran suppression.
-  Nouveau : helpers Google/Apple bodyless refuses avec/sans Bearer, aucun compte
+  Helpers Google/Apple bodyless refuses avec/sans Bearer, aucun compte
   ou credential invente. Le parcours positif est dans la suite sociale separee.
+  Nouveau : getProfileDetails + resolveImageUrl reels, mapping noms/age/lieu/eglise/
+  preferences et consultation source sans nouveau filtre. Aucun mobile modifie.
 - Suite sociale HTTP complete : 21 passes avec SOCIAL_POSTMAN_TEST=1, dont 2 cas
   Postman effectifs et events request pour les deux membres. JWKS locaux et
   preuves de test signees via jose, pas de connexion reelle Google/Apple.
@@ -45,6 +47,9 @@ lots precedents restent valides, suppression toujours locale/off par defaut.
   commit, pas de faux profil. Link borne par user et Bearer revalide sous verrou.
   Mode password : social_identity_id doit etre NULL ; suppression refuse une reference
   de famille tierce vers l'identite du compte, avant toute cascade.
+- Relecture consultation : projection partagee et DTO prives preserves. Selection
+  des grands IDs exacte mais refus de serialisation non JSON-safe en 503 ; limite
+  PHP connue, aucun arrondi ou changement de type silencieux.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
@@ -67,9 +72,10 @@ tiers reste un ordre de grandeur, pas une ponderation par complexite/tests.
 - Trois operations mots de passe : changement (deux alias, compte une fois), forgot et reset.
 - Suppression du compte : pilote local au format web, pas un appel mobile actif.
 - Social : challenge/login/link et creation de profil explicite (aliases non comptes).
+- Consultation d'un autre profil : GET /profiles/{id}, source conservee.
 
 Sante et deux chemins medias exclus de ce comptage. Restent notamment
-profil public/confidentialite, extension de suppression aux domaines futurs, activation sociale reelle,
+extension de suppression aux domaines futurs, activation sociale reelle,
 matching/moderation, messagerie/temps reel, notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
@@ -130,14 +136,18 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 - Comptes purement sociaux sans password : second fournisseur et suppression
   exigent une reauth fournisseur future, pas un bypass password. Mobile actuel
   profile:null/onboarding incomplet : ne pas annoncer une parite UI.
+- Arbitrage consultation explicite : ne pas retirer les champs DOB/nom/prefs/
+  religion/coordonnees ni ajouter de regle actif/adulte/blocage/profil viewer.
+  Le lot conserve le comportement source ; pas de garantie de confidentialite
+  nouvelle, ni effacement de ce que le client a deja recu. Voir other-profile.md.
 
 ## Prochain lot
 
 La page web de reset seule est consignee dans reste-a-faire-hors-existant.md,
 a construire avec le front ; aucun autre manque n'est ajoute a cette liste.
 
-Reprendre les profils publics et la confidentialite : DTO distinct du profil
-prive, visibilite/activite et refus d'acces croises avant matching. Aucun nouveau
+Reprendre la decouverte et le matching, apres audit des appels/filtres et des deux
+algorithmes existants ; ne pas modifier les regles sans accord. Aucun nouveau
 manque n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure,
 a traiter avec le front sans annoncer un parcours utilisateur deja valide.
 Toute extension de domaine devra mettre a jour la suppression et ses politiques,
@@ -146,4 +156,4 @@ pas simplement contourner la garde du graphe.
 Garder user.id et profile.id distincts ; tester acces croises et transactions
 sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-010 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
-exposition publique. Voir social-auth.md, account-deletion.md et password-recovery.md.
+exposition publique. Voir other-profile.md, social-auth.md et account-deletion.md.

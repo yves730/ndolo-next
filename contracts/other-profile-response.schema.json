@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OtherProfileResponse",
+  "description": "Success body for Bearer-guarded GET /api/v1/profiles/{id}. Explicit customer choice: preserve existing fields and access policy, not a privacy fix or a confidentiality guarantee. Public profile means visible to authenticated members, never anonymous access. Own-profile and auth/me DTOs remain unchanged. No live Laravel/mobile parity is asserted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["success", "data"],
+  "properties": {
+    "success": { "const": true },
+    "data": { "$ref": "#/$defs/otherProfile" }
+  },
+  "$defs": {
+    "otherProfile": {
+      "type": "object",
+      "description": "All unchanged auth/me base profile fields, including lastName, fullName, dateOfBirth, age, religious/church fields, age preferences, relationshipGoals, photos, interests, status and timestamps. Latitude/longitude remain present in a structured location even when locationPrecise is false. locationDisplay uses only the structured location relation or Non specifiee, never the private raw location_display fallback. No personalityTraits, email, user_id or nested user. Inactive targets, minors with valid birth dates and complete orphan profiles are allowed; no active/adult/match/block filters or viewer-profile prerequisite.",
+      "allOf": [
+        { "$ref": "./auth-me-response.schema.json#/$defs/profileFields" },
+        {
+          "type": "object",
+          "required": ["profileImage"],
+          "properties": {
+            "profileImage": {
+              "type": ["string", "null"],
+              "description": "Main photo path resolved against APP_URL, unlike photos URLs resolved against the public storage disk base. Null when no main photo; no file existence check. Intentional legacy inconsistency."
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

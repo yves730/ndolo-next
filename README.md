@@ -41,6 +41,8 @@ migre et les medias apres commit ; desactivee par defaut et bloquee en productio
 Le [lot social](docs/social-auth.md) verifie les ID tokens Google/Apple, nonces,
 identites et liaisons explicites. Les boutons/helpers du mobile restent des
 stubs sans preuve ; aucun succes social utilisateur n'est pretendu.
+La [consultation des profils](docs/other-profile.md) conserve les champs et regles
+Laravel a la demande explicite de l'utilisateur, sans durcissement de confidentialite.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -67,6 +69,8 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
   `/api/v1/auth/google`, `/api/v1/auth/apple` avec preuves OIDC obligatoires.
 - `POST /api/v1/profile` cree explicitement un profil completement valide pour
   un compte authentifie sans profil ; GET/PUT ne le creent jamais implicitement.
+- `GET /api/v1/profiles/{id}` reprend la consultation authentifiee par ID profil,
+  sans ajouter de filtre actif/adulte/match ni retirer de champ du contrat source.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -125,9 +129,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres social : 1597 tests standards et 205 tests
+Verification locale apres consultation : 1640 tests standards et 248 tests
 MariaDB reussis (1 cas symlink fichier ignore faute de privilege Windows), lint,
-typage et build valides. Les sept tests optionnels des sources
+typage et build valides. Les huit tests optionnels des sources
 mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -185,6 +189,8 @@ graphes futurs, retention/billing et anciennes sessions doivent etre qualifies.
 Le septieme refuse les helpers sociaux sans preuve, meme avec un Bearer valide,
 sans creer un compte ni remplacer les credentials. Les tests sociaux positifs
 sont separes : preuves signees de fixtures, pas un login reel Google/Apple.
+Le huitieme charge getProfileDetails et resolveImageUrl existants et verifie le
+mapping des champs et les regles de consultation source, sans modification mobile.
 
 ```sh
 npm run test:social

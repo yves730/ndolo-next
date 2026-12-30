@@ -195,4 +195,14 @@ boutons commentes et front non branche. Ni authentification fournisseur reelle
 ni reauth sociale passwordless pour suppression/second provider validees.
 Voir social-auth.md. Suite : profils publics/confidentialite.
 
+Consultation /profiles/{id} migree avec arbitrage explicite : conserver les
+champs et regles actuels. DOB, nom, preferences, religion et coordonnees restent
+dans le DTO source ; pas de filtre de cible inactive/majeure ou profil du viewer
+ajoute. Seuls absents/soft-delete sont 404 comme le controleur. Pas de confusion
+profile.id/user.id, aucun changement des DTO own/auth. L'adapter mobile reel
+getProfileDetails est teste. Ce n'est pas une correction globale de confidentialite.
+Les IDs numeriques JSON restent bornes au socle Next ; grands IDs stockes sont
+refuses sans arrondi, limite de parite PHP documentee dans other-profile.md.
+Suite : decouverte/matching.
+
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

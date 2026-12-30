@@ -951,6 +951,46 @@
         }
       }
     },
+    "/api/v1/profiles/{id}": {
+      "get": {
+        "operationId": "getOtherProfile",
+        "summary": "Return an existing profile by profile ID to an authenticated member",
+        "description": "Explicit customer choice: preserve existing fields and access policy, not a privacy fix or a confidentiality guarantee. Public means authenticated members with a valid Bearer, never anonymous access. The path selects profiles.id, never users.id. Authentication precedes ID validation: invalid IDs return 404 only after authentication, otherwise 401. No active/adult/match/block filters on the target, and no requirement for the viewer to have an active/adult profile or any profile. Inactive targets, minors with valid birth dates and complete orphan profiles remain consultable. Self lookup uses this same consultation DTO, not own-profile extensions. Returns every auth/me base profile field plus required nullable profileImage only, preserving lastName/fullName, dateOfBirth/age, religious/church fields, preferences, photos/interests, status, timestamps and latitude/longitude even when locationPrecise is false. No personalityTraits, email, user_id or nested user. locationDisplay uses only the structured location relation or Non specifiee, never the private raw location_display fallback. profileImage uses APP_URL/path; photos use the public storage disk base, without file checks. No target/profile writes; successful projection and viewer account/token activity commit transactionally after identity revalidation; 401/404/503 roll back activity. All responses use Cache-Control: private, no-store. Own/private DTOs and other routes, toggles and stats remain unchanged. See docs/other-profile.md; no live Laravel/mobile parity is asserted.",
+        "security": [{ "sanctumBearer": [] }],
+        "parameters": [
+          {
+            "name": "id", "in": "path", "required": true,
+            "description": "Positive decimal profiles.id, not users.id. The URL segment is decimal text; callers may supply a positive integer number or a decimal string. Leading zeros are normalized (00042 selects profile 42); zero, signs, fractions, exponents, whitespace and non-digits are invalid. Preserve precision through the database driver: use a string for IDs beyond JavaScript safe integer precision. Invalid format or an ID outside the database engine range returns the same 404 as absent/deleted, after authentication, not 422.",
+            "schema": {
+              "oneOf": [
+                { "type": "string", "pattern": "^0*[1-9][0-9]*$" },
+                { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Closed success:true/data envelope with all base profile fields plus profileImage only; no own-profile personalityTraits or account envelope.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "./other-profile-response.schema.json" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": {
+            "description": "Identical response for absent or soft-deleted profile and invalid/out-of-engine-range ID, only after authentication. No activity committed.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["success", "message"],
+              "properties": { "success": { "const": false }, "message": { "const": "Profil introuvable" } }
+            } } }
+          },
+          "503": {
+            "$ref": "#/components/responses/ReferenceUnavailable",
+            "description": "Safe generic technical failure, without SQL, filesystem or internal details. No activity committed."
+          }
+        }
+      }
+    },
     "/api/v1/profile": {
       "post": {
         "operationId": "createOwnProfile", "summary": "Explicitly create the authenticated owner's onboarding profile",

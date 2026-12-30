@@ -173,6 +173,108 @@ function photoUrl(value: unknown, base: string): string {
   return storageError();
 }
 
+const profileColumns = `id, first_name, last_name, gender, marital_status, marriage_intention, date_of_birth,
+      height, bio, favorite_bible_verse, denomination_id, faith_level, church_name, profile_location_id, location_display,
+      location_precise, profession_id, education_level, looking_for_gender, min_age_preference,
+      max_age_preference, CAST(relationship_goals AS CHAR) AS relationship_goals,
+      is_active, is_verified, created_at, updated_at`;
+
+async function projectProfileRow(
+  database: ReadDatabase,
+  p: Row,
+  now: Date,
+  options: { mainPhoto: boolean; personalityTraits: boolean; storedLocationFallback: boolean },
+) {
+  const bindId = (value: unknown) => {
+    const safe = id(value);
+    return database.dialect === "sqlite" ? BigInt(safe) : String(safe);
+  };
+  const profileId = bindId(p.id);
+  const [denominations, professions, locations, photoRows, interestRows, mainPhotoRows, traitRows] = await Promise.all([
+    p.denomination_id === null ? [] : database.all<Row>(
+      "SELECT id, name FROM denominations WHERE id = ? AND deleted_at IS NULL LIMIT 2", [bindId(p.denomination_id)],
+    ),
+    p.profession_id === null ? [] : database.all<Row>(
+      "SELECT id, name FROM professions WHERE id = ? LIMIT 2", [bindId(p.profession_id)],
+    ),
+    p.profile_location_id === null ? [] : database.all<Row>(
+      "SELECT city, state, country, latitude, longitude FROM profile_locations WHERE id = ? LIMIT 2", [bindId(p.profile_location_id)],
+    ),
+    database.all<Row>(
+      "SELECT id, path, thumbnail_path, is_main, `order`, created_at FROM profile_photos WHERE profile_id = ? ORDER BY `order`", [profileId],
+    ),
+    database.all<Row>(
+      `SELECT interests.id, interests.name, interests.category, interests.icon, interests.created_at
+        FROM interests INNER JOIN interest_profile ON interest_profile.interest_id = interests.id
+        WHERE interest_profile.profile_id = ?`, [profileId],
+    ),
+    options.mainPhoto ? database.all<Row>(
+      "SELECT path FROM profile_photos WHERE profile_id = ? AND is_main = 1 ORDER BY `order` LIMIT 1", [profileId],
+    ) : [],
+    options.personalityTraits ? database.all<Row>(
+      `SELECT personality_traits.id, personality_traits.label, personality_traits.emoji
+        FROM personality_traits INNER JOIN personality_trait_profile
+          ON personality_trait_profile.personality_trait_id = personality_traits.id
+        WHERE personality_trait_profile.profile_id = ? ORDER BY personality_traits.id`, [profileId],
+    ) : [],
+  ]);
+  if (denominations.length > 1 || professions.length > 1 || locations.length > 1) return storageError();
+  const named = (rows: Row[]) => rows.length ? { id: id(rows[0].id), name: requiredText(rows[0].name) } : null;
+  const l = locations[0];
+  const location = l ? {
+    city: requiredText(l.city), state: text(l.state), country: requiredText(l.country),
+    latitude: coordinate(l.latitude), longitude: coordinate(l.longitude),
+  } : null;
+  const base = photoRows.length ? storageBase() : "";
+  const photos = photoRows.map((photo) => ({
+    id: id(photo.id), url: photoUrl(photo.path, base),
+    thumbnailUrl: photo.thumbnail_path === null || photo.thumbnail_path === "" || photo.thumbnail_path === "0" ? null : photoUrl(photo.thumbnail_path, base),
+    isMain: boolean(photo.is_main) ?? storageError(), order: integer(photo.order), createdAt: timestamp(photo.created_at),
+  }));
+  const interests = interestRows.map((interest) => ({
+    id: id(interest.id), name: requiredText(interest.name), category: requiredText(interest.category),
+    icon: text(interest.icon), createdAt: timestamp(interest.created_at),
+  }));
+  const gender = enumValue(p.gender, "gender");
+  const marital = enumValue(p.marital_status, "marital");
+  const intention = enumValue(p.marriage_intention, "intention");
+  const faith = enumValue(p.faith_level, "faith");
+  const education = enumValue(p.education_level, "education");
+  const lookingFor = enumValue(p.looking_for_gender, "gender");
+  const dob = birthDate(p.date_of_birth, now);
+  const firstName = requiredText(p.first_name);
+  const lastName = requiredText(p.last_name);
+  return {
+    id: id(p.id), firstName, lastName, fullName: `${firstName ?? ""} ${lastName ?? ""}`,
+    gender: gender.value, genderLabel: gender.label,
+    maritalStatus: marital.value, maritalStatusLabel: marital.label,
+    marriageIntention: intention.value, marriageIntentionLabel: intention.label,
+    dateOfBirth: dob.date, age: dob.age, height: nullableInteger(p.height), bio: text(p.bio),
+    favoriteBibleVerse: text(p.favorite_bible_verse), denomination: named(denominations),
+    faithLevel: faith.value, faithLevelLabel: faith.label, churchName: text(p.church_name), location,
+    locationDisplay: location
+      ? [location.city, location.state, location.country].filter((part) => part !== null && part !== "" && part !== "0").join(", ")
+      : (options.storedLocationFallback ? text(p.location_display) : null) ?? "Non sp\u00e9cifi\u00e9e",
+    locationPrecise: boolean(p.location_precise) ?? false, profession: named(professions),
+    educationLevel: education.value, educationLevelLabel: education.label,
+    photos, photoCount: photos.length, interests, interestCount: interests.length,
+    lookingForGender: lookingFor.value, lookingForGenderLabel: lookingFor.label,
+    minAgePreference: nullableInteger(p.min_age_preference), maxAgePreference: nullableInteger(p.max_age_preference),
+    relationshipGoals: json(p.relationship_goals), isActive: boolean(p.is_active) ?? storageError(), isVerified: boolean(p.is_verified) ?? storageError(),
+    createdAt: timestamp(p.created_at), updatedAt: timestamp(p.updated_at),
+    ...(options.personalityTraits ? {
+      personalityTraits: traitRows.map((trait) => ({
+        id: id(trait.id), label: requiredText(trait.label), emoji: requiredText(trait.emoji),
+      })),
+    } : {}),
+    ...(options.mainPhoto ? {
+      profileImage: mainPhotoRows.length
+        ? photoUrl(mainPhotoRows[0].path, validatedBase(process.env.APP_URL ?? "http://localhost:3000"))
+        : null,
+    } : {}),
+  };
+}
+
 export async function projectOwnProfile(
   database: ReadDatabase,
   identity: Pick<SanctumIdentity, "userId">,
@@ -180,109 +282,34 @@ export async function projectOwnProfile(
   includeMainPhoto = false,
 ) {
   if (!Number.isFinite(now.getTime())) throw new Error("Invalid auth/me clock");
-  const bindId = (value: unknown) => {
-    const safe = id(value);
-    return database.dialect === "sqlite" ? BigInt(safe) : String(safe);
-  };
   if (typeof identity.userId !== "string" || !/^[0-9]+$/.test(identity.userId) || BigInt(identity.userId) <= BigInt(0)) {
     return storageError();
   }
   const userId = database.dialect === "sqlite" ? BigInt(identity.userId) : identity.userId;
   const profiles = await database.all<Row>(
-    `SELECT id, first_name, last_name, gender, marital_status, marriage_intention, date_of_birth,
-      height, bio, favorite_bible_verse, denomination_id, faith_level, church_name, profile_location_id, location_display,
-      location_precise, profession_id, education_level, looking_for_gender, min_age_preference,
-      max_age_preference, CAST(relationship_goals AS CHAR) AS relationship_goals,
-      is_active, is_verified, created_at, updated_at
-      FROM profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 2`, [userId],
+    `SELECT ${profileColumns} FROM profiles WHERE user_id = ? AND deleted_at IS NULL LIMIT 2`, [userId],
   );
   if (profiles.length > 1) return storageError();
+  return profiles.length ? await projectProfileRow(database, profiles[0], now, {
+    mainPhoto: includeMainPhoto, personalityTraits: includeMainPhoto, storedLocationFallback: true,
+  }) : null;
+}
 
-  const projectProfile = async (p: Row) => {
-    const profileId = bindId(p.id);
-    const [denominations, professions, locations, photoRows, interestRows, mainPhotoRows, traitRows] = await Promise.all([
-      p.denomination_id === null ? [] : database.all<Row>(
-        "SELECT id, name FROM denominations WHERE id = ? AND deleted_at IS NULL LIMIT 2", [bindId(p.denomination_id)],
-      ),
-      p.profession_id === null ? [] : database.all<Row>(
-        "SELECT id, name FROM professions WHERE id = ? LIMIT 2", [bindId(p.profession_id)],
-      ),
-      p.profile_location_id === null ? [] : database.all<Row>(
-        "SELECT city, state, country, latitude, longitude FROM profile_locations WHERE id = ? LIMIT 2", [bindId(p.profile_location_id)],
-      ),
-      database.all<Row>(
-        "SELECT id, path, thumbnail_path, is_main, `order`, created_at FROM profile_photos WHERE profile_id = ? ORDER BY `order`", [profileId],
-      ),
-      database.all<Row>(
-        `SELECT interests.id, interests.name, interests.category, interests.icon, interests.created_at
-          FROM interests INNER JOIN interest_profile ON interest_profile.interest_id = interests.id
-          WHERE interest_profile.profile_id = ?`, [profileId],
-      ),
-      includeMainPhoto ? database.all<Row>(
-        "SELECT path FROM profile_photos WHERE profile_id = ? AND is_main = 1 ORDER BY `order` LIMIT 1", [profileId],
-      ) : [],
-      includeMainPhoto ? database.all<Row>(
-        `SELECT personality_traits.id, personality_traits.label, personality_traits.emoji
-          FROM personality_traits INNER JOIN personality_trait_profile
-            ON personality_trait_profile.personality_trait_id = personality_traits.id
-          WHERE personality_trait_profile.profile_id = ? ORDER BY personality_traits.id`, [profileId],
-      ) : [],
-    ]);
-    if (denominations.length > 1 || professions.length > 1 || locations.length > 1) return storageError();
-    const named = (rows: Row[]) => rows.length ? { id: id(rows[0].id), name: requiredText(rows[0].name) } : null;
-    const l = locations[0];
-    const location = l ? {
-      city: requiredText(l.city), state: text(l.state), country: requiredText(l.country),
-      latitude: coordinate(l.latitude), longitude: coordinate(l.longitude),
-    } : null;
-    const base = photoRows.length ? storageBase() : "";
-    const photos = photoRows.map((photo) => ({
-      id: id(photo.id), url: photoUrl(photo.path, base),
-      thumbnailUrl: photo.thumbnail_path === null || photo.thumbnail_path === "" || photo.thumbnail_path === "0" ? null : photoUrl(photo.thumbnail_path, base),
-      isMain: boolean(photo.is_main) ?? storageError(), order: integer(photo.order), createdAt: timestamp(photo.created_at),
-    }));
-    const interests = interestRows.map((interest) => ({
-      id: id(interest.id), name: requiredText(interest.name), category: requiredText(interest.category),
-      icon: text(interest.icon), createdAt: timestamp(interest.created_at),
-    }));
-    const gender = enumValue(p.gender, "gender");
-    const marital = enumValue(p.marital_status, "marital");
-    const intention = enumValue(p.marriage_intention, "intention");
-    const faith = enumValue(p.faith_level, "faith");
-    const education = enumValue(p.education_level, "education");
-    const lookingFor = enumValue(p.looking_for_gender, "gender");
-    const dob = birthDate(p.date_of_birth, now);
-    const firstName = requiredText(p.first_name);
-    const lastName = requiredText(p.last_name);
-    return {
-      id: id(p.id), firstName, lastName, fullName: `${firstName ?? ""} ${lastName ?? ""}`,
-      gender: gender.value, genderLabel: gender.label,
-      maritalStatus: marital.value, maritalStatusLabel: marital.label,
-      marriageIntention: intention.value, marriageIntentionLabel: intention.label,
-      dateOfBirth: dob.date, age: dob.age, height: nullableInteger(p.height), bio: text(p.bio),
-      favoriteBibleVerse: text(p.favorite_bible_verse), denomination: named(denominations),
-      faithLevel: faith.value, faithLevelLabel: faith.label, churchName: text(p.church_name), location,
-      locationDisplay: location
-        ? [location.city, location.state, location.country].filter((part) => part !== null && part !== "" && part !== "0").join(", ")
-        : text(p.location_display) ?? "Non sp\u00e9cifi\u00e9e",
-      locationPrecise: boolean(p.location_precise) ?? false, profession: named(professions),
-      educationLevel: education.value, educationLevelLabel: education.label,
-      photos, photoCount: photos.length, interests, interestCount: interests.length,
-      lookingForGender: lookingFor.value, lookingForGenderLabel: lookingFor.label,
-      minAgePreference: nullableInteger(p.min_age_preference), maxAgePreference: nullableInteger(p.max_age_preference),
-      relationshipGoals: json(p.relationship_goals), isActive: boolean(p.is_active) ?? storageError(), isVerified: boolean(p.is_verified) ?? storageError(),
-      createdAt: timestamp(p.created_at), updatedAt: timestamp(p.updated_at),
-      ...(includeMainPhoto ? {
-        personalityTraits: traitRows.map((trait) => ({
-          id: id(trait.id), label: requiredText(trait.label), emoji: requiredText(trait.emoji),
-        })),
-        profileImage: mainPhotoRows.length
-          ? photoUrl(mainPhotoRows[0].path, validatedBase(process.env.APP_URL ?? "http://localhost:3000"))
-          : null,
-      } : {}),
-    };
-  };
-  return profiles.length ? await projectProfile(profiles[0]) : null;
+export async function projectOtherProfile(database: ReadDatabase, profileId: string, now: Date) {
+  if (!Number.isFinite(now.getTime())) throw new Error("Invalid auth/me clock");
+  if (typeof profileId !== "string" || profileId === "" || /[^0-9]/.test(profileId)) return null;
+  const numericId = BigInt(profileId);
+  const maximum = database.dialect === "sqlite" ? BigInt("9223372036854775807") : BigInt("18446744073709551615");
+  if (numericId <= BigInt(0) || numericId > maximum) return null;
+  // Preserve decimal precision through the driver, including beyond JS safe integers.
+  const key = database.dialect === "sqlite" ? numericId : numericId.toString();
+  const profiles = await database.all<Row>(
+    `SELECT ${profileColumns} FROM profiles WHERE id = ? AND deleted_at IS NULL LIMIT 2`, [key],
+  );
+  if (profiles.length > 1) return storageError();
+  return profiles.length ? await projectProfileRow(database, profiles[0], now, {
+    mainPhoto: true, personalityTraits: false, storedLocationFallback: false,
+  }) : null;
 }
 
 export async function projectAuthMe(database: ReadDatabase, identity: Pick<SanctumIdentity, "userId">, now: Date) {

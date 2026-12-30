@@ -42,11 +42,19 @@ type MobileProfileService = {
   uploadPhoto(uri: string): Promise<MobilePhoto>;
   deletePhoto(id: number): Promise<void>;
 };
+type MobileDiscoverService = {
+  getProfileDetails(id: string): Promise<{
+    id: string; firstName: string; lastName: string; age: number; bio: string;
+    photos: { url: string }[]; interests: string[]; occupation?: string; education?: string;
+    height?: string; location: string; churchName?: string; ageRange?: string; favoriteVerse?: unknown;
+  }>;
+};
 
 let fixture: Awaited<ReturnType<typeof createAuthHttpFixture>>;
 let client: MobileClient;
 let service: MobileAuthService;
 let profileService: MobileProfileService;
+let discoverService: MobileDiscoverService;
 let globalGuard: number | undefined;
 let smtp: Awaited<ReturnType<typeof createSmtpFixture>>;
 
@@ -54,7 +62,8 @@ beforeAll(async () => {
   const authFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/auth/authService.ts", import.meta.url));
   const clientFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/api/client.ts", import.meta.url));
   const profileFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/profile/profileService.ts", import.meta.url));
-  if (![authFile, clientFile, profileFile].every(existsSync)) throw new Error("The unchanged sibling Ndolo-Mobile checkout is required for this opt-in test");
+  const discoverFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/matches/discoverService.ts", import.meta.url));
+  if (![authFile, clientFile, profileFile, discoverFile].every(existsSync)) throw new Error("The unchanged sibling Ndolo-Mobile checkout is required for this opt-in test");
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -70,6 +79,7 @@ beforeAll(async () => {
   client = await vi.importActual<MobileClient>(clientFile);
   service = (await vi.importActual<{ default: MobileAuthService }>(authFile)).default;
   profileService = (await vi.importActual<{ default: MobileProfileService }>(profileFile)).default;
+  discoverService = (await vi.importActual<{ default: MobileDiscoverService }>(discoverFile)).default;
   expect(client.default.defaults.baseURL).toBe(`${fixture.base}/api/v1`);
   const guard = (config: InternalAxiosRequestConfig) => {
     if (new URL(config.url ?? "", config.baseURL ?? fixture.base).origin !== fixture.base) {
@@ -387,4 +397,45 @@ it("refuses the unchanged bodyless social helper stubs without creating users or
   expect(await client.tokenManager.getToken()).toBe(existing.token);
   expect(await client.tokenManager.getRefreshToken()).toBe(existing.refreshToken);
   await service.logout();
+});
+
+it("serves the existing profile-details adapter without changing source fields or visibility", async () => {
+  await service.login({ email: fixture.email, password: fixture.password });
+  const [stored] = await fixture.admin.execute("SELECT id,user_id,is_active,date_of_birth,deleted_at FROM profiles WHERE id IN (801,802)");
+  const snapshots = stored as { id: string; user_id: string | null; is_active: number; date_of_birth: string; deleted_at: string | null }[];
+  try {
+    for (const id of ["802", "801"]) {
+      const raw = (await client.default.get(`/profiles/${id}`)).data.data;
+      const details = await discoverService.getProfileDetails(id);
+      expect(details).toMatchObject({ id, firstName: raw.firstName, lastName: raw.lastName,
+        age: raw.age, bio: raw.bio, occupation: raw.profession?.name, education: raw.educationLevelLabel,
+        height: `${raw.height} cm`, location: raw.location ? raw.locationDisplay : "", churchName: raw.churchName,
+        ageRange: `${raw.minAgePreference} - ${raw.maxAgePreference}` });
+      expect(details.photos).toEqual(raw.photos.map((photo: { url: string }) => ({ url: photo.url })));
+      expect(details.interests).toEqual(raw.interests.map((interest: { name: string }) => interest.name));
+      expect(raw).toMatchObject({ dateOfBirth: expect.any(String), fullName: `${raw.firstName} ${raw.lastName}`, locationPrecise: false });
+      if (id === "802") expect(raw.location).toMatchObject({ latitude: 4.0511, longitude: 9.7679 });
+      expect(raw).not.toHaveProperty("personalityTraits");
+      expect(raw).not.toHaveProperty("user");
+      expect(raw).not.toHaveProperty("email");
+      expect(details.favoriteVerse).toBeUndefined();
+    }
+    await expect(discoverService.getProfileDetails("702")).rejects.toMatchObject({ statusCode: 404 });
+    const minorDob = `${new Date().getUTCFullYear() - 16}-01-01`;
+    await fixture.admin.execute("UPDATE profiles SET is_active=0,date_of_birth=? WHERE id=802", [minorDob]);
+    await fixture.admin.execute("UPDATE profiles SET user_id=NULL WHERE id=801");
+    const legacy = await discoverService.getProfileDetails("802");
+    expect(legacy).toMatchObject({ id: "802", firstName: "Bob", lastName: "Private", age: 16, ageRange: "25 - 40" });
+    await fixture.admin.execute("UPDATE profiles SET profile_location_id=NULL,location_display='Private raw location' WHERE id=802");
+    const rawFallback = (await client.default.get("/profiles/802")).data.data;
+    expect(rawFallback).toMatchObject({ location: null, locationDisplay: "Non sp\u00e9cifi\u00e9e" });
+    expect((await discoverService.getProfileDetails("802")).location).toBe("");
+    await fixture.admin.execute("UPDATE profiles SET deleted_at='2026-01-01 00:00:00' WHERE id=802");
+    await expect(discoverService.getProfileDetails("802")).rejects.toMatchObject({ statusCode: 404 });
+  } finally {
+    for (const row of snapshots) await fixture.admin.execute("UPDATE profiles SET user_id=?,is_active=?,date_of_birth=?,deleted_at=? WHERE id=?",
+      [row.user_id, row.is_active, row.date_of_birth, row.deleted_at, row.id]);
+    await fixture.admin.execute("UPDATE profiles SET profile_location_id=51,location_display=NULL WHERE id=802");
+    await service.logout();
+  }
 });
