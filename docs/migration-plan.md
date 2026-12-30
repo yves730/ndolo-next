@@ -169,6 +169,10 @@ Partager la base ne declenche pas les observers Eloquent depuis Next.js.
 
 ## Lots et criteres de passage
 
+Les lots 0-9 ci-dessous sont les grands domaines du plan initial, pas le nombre
+de lots d'implementation encore ouverts. Le [suivi des lots restants](lots-restants.md)
+donne l'etat courant et le decoupage previsionnel apres les livraisons verifiees.
+
 ### Lot 0 - Reference et contrats
 
 Croiser inventaire serveur et appels mobile. Distinguer fonctions utilisees,

@@ -158,6 +158,33 @@ broadcast auth. DELETE inbox reste ambigu ; instant Premium, sanctions et worker
 de moderation/livraison restent hors lot. Aucune route stub de succes ni algorithme
 de retention invente. Aucun ajout a la liste hors existant, reservee au reset web.
 
+### Prochaine etape lecture et non-lus
+
+Statut : a cadrer, pas commence. Le lot texte HTTP est clos ; les elements suivants
+ne sont ni implementes ni couverts par ses 2441 tests comme nouvelles fonctions.
+
+- [ ] Recouper read/delivered Laravel avec les appels et declarations mobiles ;
+  figer methodes, aliases, IDs, enveloppes et erreurs avant implementation.
+- [ ] Definir le compteur GET /messages/unread-count attendu en data{matchId:nombre}.
+  Arbitrer explicitement les cas bloques, archives et messages sans match ; ne pas
+  choisir silencieusement entre les comptages contradictoires identifies dans l'audit.
+- [ ] Porter les transitions read/delivered du destinataire et leur idempotence,
+  sans accuser reception au simple commit d'envoi ni ajouter un auto-read au GET.
+- [ ] Verifier autorisations entre trois comptes, IDs user/profil/message distincts,
+  etats de match conserves, expiration du Bearer et courses SQL.
+- [ ] Tester les vrais services mobiles quand appeles ; distinguer wrapper declare,
+  appel actif et UI. L'ouverture actuelle du chat n'appelle pas le read HTTP.
+- [ ] Mettre a jour contrats, suppression/outbox si necessaire et documentation,
+  puis publier seulement apres tests SQLite/MariaDB et HTTP.
+
+Criteres de sortie : compteurs numeriques coherents avec le contrat decide,
+transitions sans double effet et aucun write de lecture cache dans l'historique.
+Pas d'activation implicite d'un worker ou d'une diffusion temps reel.
+
+Ensuite seulement : typing, broadcast auth, canaux prives Echo/Pusher, noms et
+types d'evenements, reconnexion et gestion des doublons. Le [tableau global des
+lots restants](lots-restants.md) replace ces deux etapes dans la migration complete.
+
 ## Sources locales
 
 - RaiNdolo/Modules/Profile/routes/api.php:63-81.

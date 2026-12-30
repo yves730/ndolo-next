@@ -7,6 +7,8 @@ le mobile existant, puis migration des vues et de l'administration.
 Le plan de reference est dans [docs/migration-plan.md](docs/migration-plan.md).
 Le [suivi d'evolution](docs/evolution.md) distingue les travaux en cours des
 jalons effectivement verifies.
+Les [lots restants](docs/lots-restants.md) regroupent le decoupage previsionnel
+API, site et administration, ainsi que la prochaine etape de messagerie.
 Le [reste a faire hors existant](docs/reste-a-faire-hors-existant.md) contient
 uniquement la page web de reset demandee, sans inventaire d'autres ajouts.
 

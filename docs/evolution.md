@@ -628,3 +628,13 @@ DELETE inbox ambigu, instant Premium, sanctions/moderation et workers restent
 hors lot ; aucune route stub de succes. Seule la page reset reste dans la liste
 hors existant, sans modification de ce fichier. Publication Git apres validation,
 aucun deploiement de production effectue.
+
+## Suivi apres messagerie HTTP
+
+- Recapitulatif central ajoute dans lots-restants.md : estimation de 11 a 15 lots
+  restants, dont 7 a 10 API/backend, site et administration inclus dans le total.
+  Le passage de 12-16 a 11-15 retire le lot texte HTTP termine ; ce n'est pas un
+  audit exhaustif ni une garantie du decoupage final.
+- Prochaine etape lecture/non-lus/delivered detaillee en checklist dans messaging.md,
+  puis typing/temps reel. Aucun nouveau endpoint commence par cette mise a jour.
+- reste-a-faire-hors-existant.md reste limite a la page reset, sans autres ajouts.

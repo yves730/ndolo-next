@@ -184,6 +184,10 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
 ## Prochain lot
 
+Le [tableau des lots restants](lots-restants.md) centralise le decoupage courant :
+environ 11 a 15 lots pour le remplacement complet, dont 7 a 10 API/backend.
+Estimation previsionnelle, front et administration inclus, pas une garantie de charge.
+
 La page web de reset seule est consignee dans reste-a-faire-hors-existant.md,
 a construire avec le front ; aucun autre manque n'est ajoute a cette liste.
 
@@ -192,6 +196,8 @@ GET /messages/unread-count et read/delivered, puis typing, temps reel et broadca
 auth. DELETE inbox reste ambigu ; instant Premium, sanctions, moderation et
 workers de livraison restent pour d'autres lots. Aucun faux succes de route
 absente ni algorithme de retention decide. Voir messaging.md.
+La [checklist lecture/non-lus](messaging.md#prochaine-etape-lecture-et-non-lus)
+detaille le prochain travail et les criteres de sortie ; cette etape n'est pas commencee.
 Toute extension de domaine devra mettre a jour la suppression et ses politiques,
 pas simplement contourner la garde du graphe.
 
