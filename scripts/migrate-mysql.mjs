@@ -6,7 +6,7 @@ import { mysqlConfig } from "./mysql-config.mjs";
 
 const { loadEnvConfig } = nextEnv;
 const lockName = "ndolo_next_recipe:pilot-v1";
-const migrationNames = ["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions", "005-registration-otp", "006-profile-personality-traits", "007-profile-photos", "008-password-recovery", "009-account-deletion", "010-social-auth"];
+const migrationNames = ["001-reference-pilot", "002-auth-me", "003-login-attempts", "004-mobile-refresh-sessions", "005-registration-otp", "006-profile-personality-traits", "007-profile-photos", "008-password-recovery", "009-account-deletion", "010-social-auth", "011-matching"];
 class RecipeError extends Error {}
 
 async function main() {

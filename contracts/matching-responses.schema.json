@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MatchingResponses",
+  "description": "Two distinct source scoring algorithms, weights and visibility retained. Three explicitly authorized technical fixes: read faith enums correctly, compare city/country without missing methods, and treat a string relationship goal as one goal. No actual push/email notifications: outbox markers only. No fabricated Premium entitlement or new visibility policy. Synthetic contracts, not a claim of live Laravel/mobile parity.",
+  "$ref": "#/$defs/discovery",
+  "$defs": {
+    "potentialMatch": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "firstName", "lastName", "age", "bio", "favoriteBibleVerse", "matchScore", "isVerified", "isActive", "profileImage", "photos", "interests", "location", "locationFull", "distance", "occupation", "denomination", "educationLevel", "height"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "firstName": { "type": "string" }, "lastName": { "type": "string" },
+        "age": { "type": "integer", "minimum": 0 },
+        "bio": { "type": ["string", "null"] }, "favoriteBibleVerse": { "type": ["string", "null"] },
+        "matchScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "isVerified": { "type": "boolean" }, "isActive": { "type": "boolean" },
+        "profileImage": { "type": ["string", "null"], "description": "APP_URL/storage path, not the public storage disk base." },
+        "photos": { "type": "array", "items": {
+          "type": "object", "additionalProperties": false, "required": ["id", "url", "isMain"],
+          "properties": { "id": { "type": "integer", "minimum": 1 }, "url": { "type": "string" }, "isMain": { "type": "boolean" } }
+        } },
+        "interests": { "type": "array", "items": { "type": "string" } },
+        "location": { "type": ["string", "null"] }, "locationFull": { "type": ["string", "null"] },
+        "distance": { "type": "null" }, "occupation": { "type": ["string", "null"] },
+        "denomination": { "type": ["string", "null"] }, "educationLevel": { "type": ["string", "null"] },
+        "height": { "type": ["integer", "null"] }
+      }
+    },
+    "rawInteger": {
+      "description": "Numeric default when absent, original signed integer query string when provided. No business cap.",
+      "anyOf": [{ "type": "integer" }, { "type": "string", "pattern": "^[+-]?[0-9]+$" }]
+    },
+    "discovery": {
+      "type": "object", "additionalProperties": false, "required": ["success", "data", "meta"],
+      "properties": {
+        "success": { "const": true },
+        "data": { "type": "array", "items": { "$ref": "#/$defs/potentialMatch" } },
+        "meta": { "type": "object", "additionalProperties": false, "required": ["count", "limit"], "properties": {
+          "count": { "type": "integer", "minimum": 0 }, "limit": { "$ref": "#/$defs/rawInteger" }
+        } }
+      }
+    },
+    "userMatch": {
+      "type": "object", "additionalProperties": false,
+      "description": "Legacy orientation: profile is initiator, matchedProfile is recipient, not viewer-relative. Either nested consultation profile can be null after soft deletion. No new active/adult/block filter on nested consultation profiles.",
+      "required": ["id", "profile", "matchedProfile", "matchScore", "status", "statusLabel", "message", "matchedAt", "isAccepted", "isPending", "isDeclined", "isBlocked", "createdAt", "updatedAt"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "profile": { "$ref": "#/$defs/nullableProfile" }, "matchedProfile": { "$ref": "#/$defs/nullableProfile" },
+        "matchScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "status": { "enum": ["pending", "accepted", "declined", "blocked"] },
+        "statusLabel": { "enum": ["En attente", "Accept\u00e9", "Refus\u00e9", "Bloqu\u00e9"] },
+        "message": { "type": ["string", "null"] },
+        "matchedAt": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" },
+        "isAccepted": { "type": "boolean" }, "isPending": { "type": "boolean" },
+        "isDeclined": { "type": "boolean" }, "isBlocked": { "type": "boolean" },
+        "createdAt": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" },
+        "updatedAt": { "$ref": "./auth-me-response.schema.json#/$defs/nullableUtc6" }
+      }
+    },
+    "nullableProfile": { "anyOf": [
+      { "type": "null" }, { "$ref": "./other-profile-response.schema.json#/$defs/otherProfile" }
+    ] },
+    "collection": {
+      "type": "object", "additionalProperties": false, "required": ["success", "data"],
+      "properties": { "success": { "const": true }, "data": { "type": "array", "items": { "$ref": "#/$defs/userMatch" } } }
+    },
+    "recent": {
+      "type": "object", "additionalProperties": false, "required": ["success", "data", "meta"],
+      "properties": {
+        "success": { "const": true }, "data": { "type": "array", "items": { "$ref": "#/$defs/userMatch" } },
+        "meta": { "type": "object", "additionalProperties": false, "required": ["count", "limit", "days"], "properties": {
+          "count": { "type": "integer", "minimum": 0 }, "limit": { "$ref": "#/$defs/rawInteger" }, "days": { "$ref": "#/$defs/rawInteger" }
+        } }
+      }
+    },
+    "likes": {
+      "type": "object", "additionalProperties": false, "required": ["success", "data", "meta"],
+      "properties": {
+        "success": { "const": true }, "data": { "type": "array", "items": { "$ref": "#/$defs/userMatch" } },
+        "meta": { "type": "object", "additionalProperties": false, "required": ["count"], "properties": { "count": { "type": "integer", "minimum": 0 } } }
+      }
+    },
+    "like": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message", "data", "matched", "matchId"],
+      "properties": {
+        "success": { "const": true }, "message": { "type": "string" },
+        "data": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": {
+          "status": { "enum": ["pending", "accepted", "declined", "blocked"] }, "is_match": { "type": "boolean" }
+        } },
+        "matched": { "type": "boolean" }, "matchId": { "type": "string", "pattern": "^[0-9]+$" }
+      }
+    },
+    "message": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message"],
+      "properties": { "success": { "const": true }, "message": { "type": "string" } }
+    },
+    "transition": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message", "data"],
+      "properties": { "success": { "const": true }, "message": { "type": "string" }, "data": { "$ref": "#/$defs/userMatch" } }
+    },
+    "failure": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message"],
+      "properties": { "success": { "const": false }, "message": { "type": "string" } }
+    },
+    "validation": {
+      "type": "object", "additionalProperties": false, "required": ["success", "message", "errors"],
+      "properties": {
+        "success": { "const": false }, "message": { "const": "The given data was invalid." },
+        "errors": { "type": "object", "additionalProperties": false, "minProperties": 1, "properties": {
+          "limit": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "days": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        } }
+      }
+    }
+  }
+}

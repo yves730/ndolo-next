@@ -1,0 +1,10 @@
+{
+  "description": "Additive SQLite counterpart of MySQL migration 011. Durable queued notification markers only; no delivery claim. Directed uniqueness includes soft-deleted relations.",
+  "schema": [
+    "CREATE TABLE user_matches (id INTEGER PRIMARY KEY AUTOINCREMENT, profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, matched_profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, match_score INTEGER, status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','blocked')), message TEXT, matched_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, UNIQUE (profile_id, matched_profile_id))",
+    "CREATE INDEX user_matches_profile_status_index ON user_matches (profile_id, status)",
+    "CREATE INDEX user_matches_target_status_index ON user_matches (matched_profile_id, status)",
+    "CREATE INDEX user_matches_score_index ON user_matches (match_score)",
+    "CREATE TABLE matching_events (id TEXT COLLATE BINARY NOT NULL PRIMARY KEY, event_type TEXT COLLATE BINARY NOT NULL, match_id INTEGER NOT NULL REFERENCES user_matches (id) ON DELETE CASCADE, sender_profile_id INTEGER NOT NULL REFERENCES profiles (id) ON DELETE CASCADE, recipient_user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE, created_at TEXT NOT NULL, processed_at TEXT, UNIQUE (event_type, match_id, recipient_user_id))"
+  ]
+}

@@ -81,7 +81,7 @@ function timestamp(value: unknown): string | null {
   return `${utc.toISOString().slice(0, 19)}.${(parts[3] ?? "").padEnd(6, "0")}Z`;
 }
 
-function birthDate(value: unknown, now: Date): { date: string; age: number } {
+export function birthDate(value: unknown, now: Date): { date: string; age: number } {
   if (value === null) return storageError();
   if (value instanceof Date) {
     if (!Number.isFinite(value.getTime())) return storageError();
@@ -111,7 +111,7 @@ const labels = {
   },
 } as const;
 
-function enumValue(value: unknown, kind: keyof typeof labels): { value: string | null; label: string | null } {
+export function enumValue(value: unknown, kind: keyof typeof labels): { value: string | null; label: string | null } {
   const raw = text(value);
   const legacy = kind === "gender" || kind === "marital" || kind === "intention";
   if (raw === null || (legacy && raw === "")) return { value: null, label: null };
@@ -148,7 +148,7 @@ function storageBase(): string {
   return validatedBase(raw);
 }
 
-function validatedBase(raw: string): string {
+export function validatedBase(raw: string): string {
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Invalid public storage URL configuration"); }
   if (!/^https?:\/\//i.test(raw) || /[\x00-\x20\x7f\\?#]/.test(raw) || /^https?:\/\/[^/]*@/i.test(raw) ||
@@ -158,7 +158,7 @@ function validatedBase(raw: string): string {
   return raw.replace(/\/+$/, "");
 }
 
-function photoUrl(value: unknown, base: string): string {
+export function photoUrl(value: unknown, base: string): string {
   if (typeof value !== "string" || value === "") return storageError();
   let decoded = value;
   // Inspect encoded separators/traversal too, without rewriting valid stored paths.

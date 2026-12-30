@@ -17,6 +17,7 @@ import profilePhotosMigration from "../../migrations/mysql/007-profile-photos.js
 import passwordRecoveryMigration from "../../migrations/mysql/008-password-recovery.json";
 import accountDeletionMigration from "../../migrations/mysql/009-account-deletion.json";
 import socialMigration from "../../migrations/mysql/010-social-auth.json";
+import matchingMigration from "../../migrations/mysql/011-matching.json";
 import socialFixture from "../fixtures/social-auth-schema.json";
 import mobileFixture from "../fixtures/mobile-sessions-schema.json";
 import fixture from "../fixtures/public-references.json";
@@ -95,7 +96,7 @@ beforeAll(async () => {
   created = true;
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
-  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration, ...passwordRecoveryMigration, ...accountDeletionMigration, ...socialMigration]) await admin.query(statement);
+  for (const statement of [...migration, ...authMeMigration, ...loginMigration, ...mobileMigration, ...registrationMigration, ...profileUpdateMigration, ...profilePhotosMigration, ...passwordRecoveryMigration, ...accountDeletionMigration, ...socialMigration, ...matchingMigration]) await admin.query(statement);
 });
 
 afterAll(async () => {
@@ -109,6 +110,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  for (const table of ["matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
   selectMysql();
   vi.stubEnv("DB_URL", undefined);
   vi.stubEnv("APP_URL", "http://localhost:3000");
@@ -279,6 +281,32 @@ async function seedMe() {
     VALUES (101, ?, 501, 'auth_token', ?, '["*"]', '2026-01-01 00:00:00')`,
     ["Modules\\Core\\Models\\User", createHash("sha256").update(secret).digest("hex")]);
 }
+
+it("matching migration 011 enforces directed archival uniqueness, queued event identity and cascade edges", async () => {
+  await seedMe();
+  await admin!.query(`INSERT INTO user_matches (id,profile_id,matched_profile_id,deleted_at)
+    VALUES (1,801,802,'2026-01-01 00:00:00.123456'),(2,802,801,NULL)`);
+  const [pairs] = await admin!.query<RowDataPacket[]>("SELECT status,match_score,message,matched_at,created_at,updated_at FROM user_matches ORDER BY id");
+  expect(pairs).toEqual(Array(2).fill({ status: "pending", match_score: null, message: null, matched_at: null, created_at: null, updated_at: null }));
+  await expect(admin!.query("INSERT INTO user_matches (profile_id,matched_profile_id) VALUES (801,802)")).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
+  await expect(admin!.query("INSERT INTO user_matches (profile_id,matched_profile_id) VALUES (801,999)")).rejects.toMatchObject({ code: "ER_NO_REFERENCED_ROW_2" });
+  const [indexes] = await admin!.query<RowDataPacket[]>("SHOW INDEX FROM user_matches");
+  for (const [name, columns] of Object.entries({ user_matches_pair_unique: ["profile_id", "matched_profile_id"],
+    user_matches_profile_status_index: ["profile_id", "status"], user_matches_target_status_index: ["matched_profile_id", "status"],
+    user_matches_score_index: ["match_score"] })) {
+    expect(indexes.filter((row) => row.Key_name === name).sort((a, b) => a.Seq_in_index - b.Seq_in_index).map((row) => row.Column_name)).toEqual(columns);
+  }
+  await admin!.query(`INSERT INTO matching_events (id,event_type,match_id,sender_profile_id,recipient_user_id,created_at)
+    VALUES ('00000000-0000-4000-8000-000000000001','like',1,801,702,'2026-01-02 03:04:05.123456')`);
+  await expect(admin!.query(`INSERT INTO matching_events (id,event_type,match_id,sender_profile_id,recipient_user_id,created_at)
+    VALUES ('00000000-0000-4000-8000-000000000002','like',1,801,702,'2026-01-02 03:04:05.123456')`)).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
+  const [events] = await admin!.query<RowDataPacket[]>("SELECT created_at,processed_at FROM matching_events");
+  expect(events).toEqual([{ created_at: "2026-01-02 03:04:05.123456", processed_at: null }]);
+  await admin!.query("DELETE FROM profiles WHERE id=801");
+  expect((await admin!.query<RowDataPacket[]>("SELECT * FROM user_matches"))[0]).toEqual([]);
+  expect((await admin!.query<RowDataPacket[]>("SELECT * FROM matching_events"))[0]).toEqual([]);
+  expect((await admin!.query<RowDataPacket[]>("SELECT id FROM profiles WHERE id=802"))[0]).toHaveLength(1);
+});
 
 function meRequest(authorization = `Bearer 101|${secret}`) {
   return new Request("http://localhost:3000/api/v1/auth/me", { headers: { Authorization: authorization } });

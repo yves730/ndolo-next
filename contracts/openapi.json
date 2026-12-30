@@ -361,7 +361,115 @@
         "schema": { "type": "string", "const": "private, no-store" }
       }
     },
+    "parameters": {
+      "DiscoveryLimit": {
+        "name": "limit", "in": "query", "required": false,
+        "description": "Signed safe integer scalar; default 20. Zero returns []; negative takes the last scores after descending stable sorting. No business cap. Repeated or bracketed keys give 422. Supplied value stays a string in meta.limit; absent default is numeric. Other query fields are ignored.",
+        "schema": { "type": "string", "pattern": "^[+-]?[0-9]+$", "default": "20" }
+      },
+      "RecentLimit": {
+        "name": "limit", "in": "query", "required": false,
+        "description": "Signed safe integer scalar; default 10. Zero returns []; negative omits SQL LIMIT as in the source Query Builder, unlike discovery. No business cap. Repeated/bracketed keys give 422. Supplied meta.limit remains the raw string.",
+        "schema": { "type": "string", "pattern": "^[+-]?[0-9]+$", "default": "10" }
+      },
+      "RecentDays": {
+        "name": "days", "in": "query", "required": false,
+        "description": "Signed safe integer scalar; default 7. matched_at must be non-null and at or after now minus days. Invalid resulting date or repeated/bracketed keys give 422. Supplied meta.days remains the raw string.",
+        "schema": { "type": "string", "pattern": "^[+-]?[0-9]+$", "default": "7" }
+      },
+      "MatchingProfileId": {
+        "name": "profileId", "in": "path", "required": true,
+        "description": "Target profile ID, not user ID. Leading zero decimal IDs are accepted.",
+        "schema": { "type": "string", "pattern": "^[0-9]+$" }
+      },
+      "MatchId": {
+        "name": "matchId", "in": "path", "required": true,
+        "description": "Existing non-soft-deleted directed match ID. Missing or archived match gives 404.",
+        "schema": { "type": "string", "pattern": "^[0-9]+$" }
+      }
+    },
     "responses": {
+      "MatchingDiscovery": {
+        "description": "PotentialMatch DTO, not the full consultation profile. Preserve separate scoring weights and source filters: exclude self, inactive/soft-deleted targets and either-direction blocks; keep pending/accepted/declined. Opposite own gender when defined, exact DOB bounds, no new geographic/verified/adult/actor-activity gates. Three explicit technical fixes only: read faith enums correctly, compare city/country without missing methods, treat string goal as one goal. No actual notifications, Premium entitlement or live parity claim.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "./matching-responses.schema.json#/$defs/discovery" },
+          "example": { "success": true, "data": [{
+            "id": 802, "firstName": "Synthetic", "lastName": "Member", "age": 32,
+            "bio": null, "favoriteBibleVerse": null, "matchScore": 75, "isVerified": false, "isActive": true,
+            "profileImage": "http://localhost:3000/storage/profile-photos/example.jpg",
+            "photos": [{ "id": 42, "url": "http://localhost:3000/storage/profile-photos/example.jpg", "isMain": true }],
+            "interests": ["Lecture"], "location": "Paris", "locationFull": "Paris, Ile-de-France", "distance": null,
+            "occupation": null, "denomination": null, "educationLevel": null, "height": null
+          }], "meta": { "count": 1, "limit": "20" } }
+        } }
+      },
+      "MatchingCollection": {
+        "description": "Full UserMatchResource list. Legacy initiator/recipient orientation; nested profiles use unchanged consultation contract and can be null after soft deletion. Only actor-owned relations, no pagination or invented Premium fields.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": {
+          "schema": { "$ref": "./matching-responses.schema.json#/$defs/collection" },
+          "example": { "success": true, "data": [{ "id": 91, "profile": null, "matchedProfile": null,
+            "matchScore": 65, "status": "accepted", "statusLabel": "Accept\u00e9", "message": null,
+            "matchedAt": "2026-01-02T03:04:05.000000Z", "isAccepted": true, "isPending": false,
+            "isDeclined": false, "isBlocked": false, "createdAt": "2026-01-01T00:00:00.000000Z", "updatedAt": "2026-01-02T03:04:05.000000Z"
+          }] }
+        } }
+      },
+      "MatchingRecent": {
+        "description": "Accepted matches with non-null matched_at >= cutoff. Defaults limit10/days7 are numeric; supplied metadata preserves raw query strings.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/recent" },
+          "example": { "success": true, "data": [], "meta": { "count": 0, "limit": 10, "days": 7 } }
+        } }
+      },
+      "MatchingLikes": {
+        "description": "Incoming pending relations plus meta.count. No fabricated isPremium or mobile subscription-helper adaptation.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/likes" },
+          "example": { "success": true, "data": [], "meta": { "count": 0 } }
+        } }
+      },
+      "MatchingLike": {
+        "description": "Only legacy data.status and optional data.is_match plus root matched:boolean and matchId:string for existing mobile helpers. Not a UserMatchResource. Outbox marker only, no actual push/email.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/like" },
+          "example": { "success": true, "message": "C'est un match !", "data": { "status": "accepted", "is_match": true }, "matched": true, "matchId": "91" }
+        } }
+      },
+      "MatchingMessage": {
+        "description": "Pass/unmatch return only success and message, without data or notification delivery.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/message" },
+          "example": { "success": true, "message": "Match supprim\u00e9" }
+        } }
+      },
+      "MatchingTransition": {
+        "description": "Full UserMatchResource under data; existing score and initiator/recipient orientation retained. Profiles use consultation schema and may be null after soft deletion. No actual notifications.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/transition" },
+          "example": { "success": true, "message": "C'est un match !", "data": {
+            "id": 91, "profile": null, "matchedProfile": null, "matchScore": 65,
+            "status": "accepted", "statusLabel": "Accept\u00e9", "message": null,
+            "matchedAt": "2026-01-02T03:04:05.000000Z", "isAccepted": true, "isPending": false,
+            "isDeclined": false, "isBlocked": false, "createdAt": "2026-01-01T00:00:00.000000Z", "updatedAt": "2026-01-02T03:04:05.000000Z"
+          } }
+        } }
+      },
+      "MatchingFailure": {
+        "description": "MatchingError body/status passed through: missing own profile 400; forbidden participant/recipient 403; absent target/match 404; business conflict 409 where applicable. No SQL details.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/failure" },
+          "example": { "success": false, "message": "Profil non configure" }
+        } }
+      },
+      "MatchingValidation": {
+        "description": "Recognized relevant query field is not a signed safe integer scalar, repeated/bracketed, or days produces an invalid date. Unknown/irrelevant fields are ignored.",
+        "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+        "content": { "application/json": { "schema": { "$ref": "./matching-responses.schema.json#/$defs/validation" },
+          "example": { "success": false, "message": "The given data was invalid.", "errors": { "limit": ["The limit must be an integer."] } }
+        } }
+      },
       "SocialLoginSuccess": {
         "description": "Existing provider/sub identity authenticated (200), or new account created (201, is_new_user:true and profile:null). Full auth/me projection and access/refresh pair committed before response; previous account sessions and User PATs revoked as with password login.",
         "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
@@ -602,6 +710,155 @@
     }
   },
   "paths": {
+    "/api/v1/matches": {
+      "get": {
+        "operationId": "discoverMatches", "summary": "Discover potential matches", "security": [{ "sanctumBearer": [] }],
+        "description": "Alias of /matches/discover. Bearer and non-soft-deleted own profile required (400 otherwise). Only limit recognized; all other query fields ignored. No new business caps or visibility gates.",
+        "parameters": [{ "$ref": "#/components/parameters/DiscoveryLimit" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingDiscovery" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "422": { "$ref": "#/components/responses/MatchingValidation" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/discover": {
+      "get": {
+        "operationId": "discoverMatchesAlias", "summary": "Discover potential matches (alias)", "security": [{ "sanctumBearer": [] }],
+        "description": "Same service and response as GET /matches, including separate discovery scoring and exact source filters. Only limit recognized.",
+        "parameters": [{ "$ref": "#/components/parameters/DiscoveryLimit" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingDiscovery" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "422": { "$ref": "#/components/responses/MatchingValidation" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/my-matches": {
+      "get": {
+        "operationId": "getMyMatches", "summary": "List own accepted matches", "security": [{ "sanctumBearer": [] }],
+        "description": "Accepted relations where actor is either participant. Query fields ignored. Full legacy UserMatchResource, not viewer-relative profiles.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingCollection" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/my-matches": {
+      "get": {
+        "operationId": "getMyMatchesAlias", "summary": "List own accepted matches (alias)", "security": [{ "sanctumBearer": [] }],
+        "description": "Exact alias of GET /matches/my-matches. All query fields ignored.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingCollection" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/requests": {
+      "get": {
+        "operationId": "getMatchRequests", "summary": "List incoming pending requests", "security": [{ "sanctumBearer": [] }],
+        "description": "Pending relations where actor is recipient. All query fields ignored.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingCollection" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/sent": {
+      "get": {
+        "operationId": "getSentMatches", "summary": "List outgoing pending requests", "security": [{ "sanctumBearer": [] }],
+        "description": "Pending relations where actor is initiator. All query fields ignored.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingCollection" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/recent": {
+      "get": {
+        "operationId": "getRecentMatches", "summary": "List own recent accepted matches", "security": [{ "sanctumBearer": [] }],
+        "description": "Only limit and days recognized. All other query fields ignored; no pagination or business caps.",
+        "parameters": [{ "$ref": "#/components/parameters/RecentLimit" }, { "$ref": "#/components/parameters/RecentDays" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingRecent" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "422": { "$ref": "#/components/responses/MatchingValidation" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/who-liked-me": {
+      "get": {
+        "operationId": "getWhoLikedMe", "summary": "List own incoming likes", "security": [{ "sanctumBearer": [] }],
+        "description": "Legacy incoming pending list plus meta.count. No isPremium field. Query fields ignored.",
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingLikes" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/like/{profileId}": {
+      "post": {
+        "operationId": "likeMatchingProfile", "summary": "Like a profile", "security": [{ "sanctumBearer": [] }],
+        "description": "Body is never read: superLike and all other body/query fields ignored. Self-like 400. First relation pending; incoming pending reciprocal becomes accepted with recalculated persisted score and matched_at. Existing outgoing or other incoming status retained. Only future outbox marker, no real push/email.",
+        "parameters": [{ "$ref": "#/components/parameters/MatchingProfileId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingLike" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "$ref": "#/components/responses/MatchingFailure" }, "409": { "$ref": "#/components/responses/MatchingFailure" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/pass/{profileId}": {
+      "post": {
+        "operationId": "passMatchingProfile", "summary": "Pass a profile", "security": [{ "sanctumBearer": [] }],
+        "description": "Body never read; all body/query fields ignored. Directed create/update declined, including existing accepted/blocked and self-pass, as in source. No invented unlike/super-like behavior.",
+        "parameters": [{ "$ref": "#/components/parameters/MatchingProfileId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingMessage" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "404": { "$ref": "#/components/responses/MatchingFailure" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/{matchId}/accept": {
+      "post": {
+        "operationId": "acceptMatch", "summary": "Accept an incoming request", "security": [{ "sanctumBearer": [] }],
+        "description": "Recipient only (403 otherwise). pending -> accepted; accepted idempotent; other statuses 400. Existing score retained. Body never read; body/query ignored. Future outbox marker only, no actual notification.",
+        "parameters": [{ "$ref": "#/components/parameters/MatchId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingTransition" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/MatchingFailure" }, "404": { "$ref": "#/components/responses/MatchingFailure" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/{matchId}/decline": {
+      "post": {
+        "operationId": "declineMatch", "summary": "Decline an incoming request", "security": [{ "sanctumBearer": [] }],
+        "description": "Recipient only (403 otherwise). Set declined without a new status gate. Body never read; all body/query fields ignored.",
+        "parameters": [{ "$ref": "#/components/parameters/MatchId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingTransition" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/MatchingFailure" }, "404": { "$ref": "#/components/responses/MatchingFailure" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/{matchId}/block": {
+      "post": {
+        "operationId": "blockMatch", "summary": "Block a match", "security": [{ "sanctumBearer": [] }],
+        "description": "Participant only (403 otherwise). Set blocked. Body never read; all body/query fields ignored. No additional visibility policy introduced.",
+        "parameters": [{ "$ref": "#/components/parameters/MatchId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingTransition" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/MatchingFailure" }, "404": { "$ref": "#/components/responses/MatchingFailure" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
+    "/api/v1/matches/{matchId}": {
+      "delete": {
+        "operationId": "unmatch", "summary": "Soft-delete a match", "security": [{ "sanctumBearer": [] }],
+        "description": "Participant only (403 otherwise). Soft-delete relation; no inferred conversation-history removal or restoration. Archived/missing 404. Body never read; all body/query fields ignored. Invalid storage, including historical unique-key conflicts, produces generic 503, not fake success.",
+        "parameters": [{ "$ref": "#/components/parameters/MatchId" }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/MatchingMessage" }, "400": { "$ref": "#/components/responses/MatchingFailure" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/MatchingFailure" }, "404": { "$ref": "#/components/responses/MatchingFailure" }, "503": { "$ref": "#/components/responses/ReferenceUnavailable" }
+        }
+      }
+    },
     "/api/v1/auth/social-challenge": {
       "post": {
         "operationId": "createSocialChallenge", "summary": "Issue a single-use Google or Apple OIDC nonce challenge",

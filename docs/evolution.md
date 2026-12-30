@@ -540,3 +540,33 @@ strictement limitee a la page web de reset demandee, sans autres ajouts.
 
 Prochain lot : decouverte et matching. Aucun nouvel ajout dans la liste hors
 existant, toujours limitee a la page reset demandee.
+
+## Lot valide localement : decouverte et matching
+
+- [x] Deux algorithmes/filtres/consommateurs releves, corrections techniques
+  de foi/localisation/objectifs autorisees par l'utilisateur ; voir matching.md.
+- [x] Decouverte, swipes et gestion des relations implementes.
+- [x] Persistance/outbox et garde de suppression adaptees.
+- [x] Contrats, calculs, SQL/concurrence et services mobiles verifies.
+- [x] Relecture et suivi final termines ; publication demandee apres validation.
+
+### Preuves et limites
+
+- npm run check : lint, typage, 2117 tests standards et build reussis.
+- npm run test:mysql : 272 passes, 1 ignore sur 273 (symlink fichier Windows).
+  Les 23 cas matching couvrent reciproques/repetitions concurrents, vrais verrous,
+  expiration/revocation, echec outbox et suppression avec autre paire preservee.
+- npm run test:mobile-contract : 11 parcours passes ; trois nouveaux chargent
+  discovery, likeBack et demandes/accept/decline/recents du mobile inchange.
+- npm run test:auth:http et suite sociale/Postman (21) repasses.
+- 011 appliquee seulement a la recette ; 001-011 et seed relances, checksums
+  identiques et rien rejoue. 001-010 restent immuables.
+- Relecture : casts legacy marital/intention preserves, chargement separe des
+  entrees des deux scores, zeros initiaux normalises sans perte de precision.
+  Fixture Sanctum minimale isolee du graphe metier, sans desactiver les FK.
+- Like garde data.status/is_match et ajoute seulement matched/matchId racine ;
+  pass garde sa reponse simple, pas de projection privee inutile pour un swipe.
+- Who-liked reste une liste legacy ; pas de isPremium invente. Orientation des
+  profils preservee, re-like archive encore en conflit unique, aucun envoi push/mail.
+- La page reset seule reste dans reste-a-faire-hors-existant.md. Ni mobile,
+  donnees historiques, production ni regles metier supplementaires modifies.

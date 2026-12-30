@@ -56,6 +56,14 @@ export async function deleteOwnAccount(credential: string, input: AccountDeletio
       if (!await verifySanctumForWrite(credential, db, { now: clock() })) throw new UnauthenticatedError();
       const time = clock();
       await queuePhotoCleanup(db, paths, time);
+      // A relation belongs to both participants, including archived pairs; unrelated pairs stay intact.
+      await db.run(`DELETE FROM matching_events WHERE recipient_user_id=?
+        OR sender_profile_id IN (SELECT id FROM profiles WHERE user_id=?)
+        OR match_id IN (SELECT id FROM user_matches
+          WHERE profile_id IN (SELECT id FROM profiles WHERE user_id=?)
+          OR matched_profile_id IN (SELECT id FROM profiles WHERE user_id=?))`, [owner, owner, owner, owner]);
+      await db.run(`DELETE FROM user_matches WHERE profile_id IN (SELECT id FROM profiles WHERE user_id=?)
+        OR matched_profile_id IN (SELECT id FROM profiles WHERE user_id=?)`, [owner, owner]);
       for (const table of ["interest_profile", "personality_trait_profile", "profile_photos"]) {
         await db.run(`DELETE FROM ${table} WHERE profile_id IN (SELECT id FROM profiles WHERE user_id=?)`, [owner]);
       }

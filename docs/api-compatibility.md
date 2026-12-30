@@ -203,6 +203,12 @@ profile.id/user.id, aucun changement des DTO own/auth. L'adapter mobile reel
 getProfileDetails est teste. Ce n'est pas une correction globale de confidentialite.
 Les IDs numeriques JSON restent bornes au socle Next ; grands IDs stockes sont
 refuses sans arrondi, limite de parite PHP documentee dans other-profile.md.
-Suite : decouverte/matching.
+Decouverte/matching : les deux baremes et filtres source sont conserves, avec les
+trois corrections techniques explicitement autorisees. Likes/pass, demandes,
+matchs/recents, accept/decline/block et unmatch sont servis ; matched/matchId
+racine sont ajoutes sans supprimer data legacy. Trois parcours HTTP supplementaires
+chargent les vrais services mobiles. Who-liked-me conserve sa liste legacy,
+pas un faux objet Premium. Orientation des profils et unicite archivee gardees,
+notifications en outbox seulement. Voir matching.md ; messagerie/temps reel ensuite.
 
 Ne pas deduire d'un test de schema que Laravel ou Next.js sert deja cet endpoint.

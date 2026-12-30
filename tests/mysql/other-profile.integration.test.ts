@@ -12,6 +12,7 @@ import migration007 from "../../migrations/mysql/007-profile-photos.json";
 import migration008 from "../../migrations/mysql/008-password-recovery.json";
 import migration009 from "../../migrations/mysql/009-account-deletion.json";
 import migration010 from "../../migrations/mysql/010-social-auth.json";
+import migration011 from "../../migrations/mysql/011-matching.json";
 import references from "../fixtures/public-references.json";
 import me from "../fixtures/auth-me.json";
 import expectedMe from "../fixtures/auth-me.expected.json";
@@ -76,7 +77,7 @@ beforeAll(async () => {
   await admin.query(`USE \`${databaseName}\``);
   await admin.query("SET SESSION time_zone = '+00:00'");
   for (const sql of [...migration001, ...migration002, ...migration003, ...migration004, ...migration005,
-    ...migration006, ...migration007, ...migration008, ...migration009, ...migration010]) await admin.query(sql);
+    ...migration006, ...migration007, ...migration008, ...migration009, ...migration010, ...migration011]) await admin.query(sql);
 });
 
 afterAll(async () => {
@@ -87,6 +88,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   if (!created) return;
+  for (const table of ["matching_events", "user_matches"]) await admin!.query(`DELETE FROM ${table}`);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   for (const [key, value] of Object.entries({ DB_CONNECTION: "mysql", DB_DATABASE: databaseName,

@@ -100,3 +100,9 @@ au compte, familles sociales et compteur social-link par user. Les challenges
 sociaux anonymes restent hors attribution implicite. Un compte sans password
 local exige toujours une future reauth fournisseur pour se supprimer : aucun
 contournement de la verification password n'est introduit.
+
+Depuis le lot matching, la garde connait aussi 011 : events et relations dans
+les deux directions (archives incluses) sont retires avant les profils. Les
+paires et events sans lien avec le compte restent presents. Rollback, FK et course
+reelle matching/suppression sont verifies sur SQLite/MariaDB ; cela n'active ni
+la suppression en production ni une politique de retention des futurs messages.

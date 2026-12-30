@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { authSchema } from "./support/sanctum-schema";
+import authSchema from "./fixtures/sanctum-schema.json";
 
 vi.mock("server-only", () => ({}));
 

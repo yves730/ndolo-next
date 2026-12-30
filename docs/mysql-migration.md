@@ -65,6 +65,12 @@ de nettoyage. Aucun mot de passe, email brut ou jeton n'y est stocke.
 les migrations deja appliquees. Les nouvelles tables ne sont jamais peuplees
 par le seed public ; seul un login valide peut creer sa session.
 
+Le runner inclut maintenant les migrations additives 005-011 des lots suivants,
+sans modifier 001-010 deja appliquees. 011 cree user_matches et matching_events ;
+elle a ete appliquee uniquement a la recette locale, puis 001-011 et seed public
+relances avec checksums identiques et sans rejeu. Aucun compte, match ou event
+n'est peuple par le seed public. Voir matching.md pour le schema et les garanties.
+
 - Seuls les hosts loopback `127.0.0.1`, `::1`, `localhost` et la base exacte
   `ndolo_next_recipe` sont acceptes par le script.
 - Un verrou nomme `ndolo_next_recipe:pilot-v1` serialise migration et seed.

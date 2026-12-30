@@ -43,11 +43,33 @@ type MobileProfileService = {
   deletePhoto(id: number): Promise<void>;
 };
 type MobileDiscoverService = {
+  getProfiles(limit?: number): Promise<{
+    id: string; firstName: string; lastName: string; age: number; bio: string;
+    photos: { url: string }[]; interests: string[]; verified: boolean; matchScore?: number;
+  }[]>;
+  likeProfile(id: string): Promise<MobileLikeResult>;
+  passProfile(id: string): Promise<void>;
   getProfileDetails(id: string): Promise<{
     id: string; firstName: string; lastName: string; age: number; bio: string;
     photos: { url: string }[]; interests: string[]; occupation?: string; education?: string;
     height?: string; location: string; churchName?: string; ageRange?: string; favoriteVerse?: unknown;
   }>;
+};
+type MobileLikeResult = {
+  success: boolean; message: string; data: { status: string; is_match?: boolean };
+  matched: boolean; matchId: string;
+};
+type MobileMatch = {
+  id: number; profile: { id: number; firstName: string }; matchedProfile: { id: number; firstName: string };
+  status: string; matchScore: number; matchedAt: string | null;
+  isAccepted: boolean; isPending: boolean; isDeclined: boolean; isBlocked: boolean;
+};
+type MobileLikesService = { likeBack(id: string): Promise<MobileLikeResult> };
+type MobileMessagesService = {
+  getRecentMatches(): Promise<MobileMatch[]>;
+  getMessageRequests(): Promise<MobileMatch[]>;
+  acceptMessageRequest(id: string): Promise<void>;
+  declineMessageRequest(id: string): Promise<void>;
 };
 
 let fixture: Awaited<ReturnType<typeof createAuthHttpFixture>>;
@@ -55,6 +77,8 @@ let client: MobileClient;
 let service: MobileAuthService;
 let profileService: MobileProfileService;
 let discoverService: MobileDiscoverService;
+let likesService: MobileLikesService;
+let messagesService: MobileMessagesService;
 let globalGuard: number | undefined;
 let smtp: Awaited<ReturnType<typeof createSmtpFixture>>;
 
@@ -63,7 +87,9 @@ beforeAll(async () => {
   const clientFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/api/client.ts", import.meta.url));
   const profileFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/profile/profileService.ts", import.meta.url));
   const discoverFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/matches/discoverService.ts", import.meta.url));
-  if (![authFile, clientFile, profileFile, discoverFile].every(existsSync)) throw new Error("The unchanged sibling Ndolo-Mobile checkout is required for this opt-in test");
+  const likesFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/matches/likesService.ts", import.meta.url));
+  const messagesFile = fileURLToPath(new URL("../../../Ndolo-Mobile/services/messages/messagesService.ts", import.meta.url));
+  if (![authFile, clientFile, profileFile, discoverFile, likesFile, messagesFile].every(existsSync)) throw new Error("The unchanged sibling Ndolo-Mobile checkout is required for this opt-in test");
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -80,6 +106,8 @@ beforeAll(async () => {
   service = (await vi.importActual<{ default: MobileAuthService }>(authFile)).default;
   profileService = (await vi.importActual<{ default: MobileProfileService }>(profileFile)).default;
   discoverService = (await vi.importActual<{ default: MobileDiscoverService }>(discoverFile)).default;
+  likesService = (await vi.importActual<{ default: MobileLikesService }>(likesFile)).default;
+  messagesService = await vi.importActual<MobileMessagesService>(messagesFile);
   expect(client.default.defaults.baseURL).toBe(`${fixture.base}/api/v1`);
   const guard = (config: InternalAxiosRequestConfig) => {
     if (new URL(config.url ?? "", config.baseURL ?? fixture.base).origin !== fixture.base) {
@@ -90,6 +118,19 @@ beforeAll(async () => {
   globalGuard = axios.interceptors.request.use(guard);
   client.default.interceptors.request.use(guard);
 });
+
+async function registerMatchingAccount(name: string, gender: "male" | "female", dateOfBirth = "1994-06-15") {
+  const email = `mobile-matching-${name.toLowerCase()}@example.invalid`;
+  const password = "Synthetic-Matching-Only!";
+  const account = await service.register({ email, password, password_confirmation: password,
+    first_name: name, last_name: "MatchingFixture", gender, date_of_birth: dateOfBirth,
+    denomination_id: 30, profession_id: 42, faith_level: "mature", education_level: "bachelor",
+    interests: [8, 42], relationship_goals: "within-year", min_age_preference: 25, max_age_preference: 45,
+    looking_for_gender: gender === "male" ? "female" : "male" });
+  expect(account.user.id).not.toBe(account.profile.id);
+  await service.logout();
+  return { ...account, email, password };
+}
 
 afterAll(async () => {
   try { if (fixture) await fixture.close(); } finally {
@@ -438,4 +479,134 @@ it("serves the existing profile-details adapter without changing source fields o
     await fixture.admin.execute("UPDATE profiles SET profile_location_id=51,location_display=NULL WHERE id=802");
     await service.logout();
   }
+});
+
+it("discovers opposite-gender profiles and records likes/passes through unchanged mobile helpers", async () => {
+  const actor = await registerMatchingAccount("DiscoverActor", "male");
+  const liked = await registerMatchingAccount("DiscoverLiked", "female");
+  const passed = await registerMatchingAccount("DiscoverPassed", "female");
+  const sameGender = await registerMatchingAccount("DiscoverSameGender", "male");
+  const tooOld = await registerMatchingAccount("DiscoverTooOld", "female", "1960-06-15");
+  await service.login({ email: actor.email, password: actor.password });
+  try {
+    // Discovery follows the actor's gender, not lookingForGender; avoid age-boundary ambiguity.
+    await profileService.updatePreferences({ lookingForGender: "male", minAgePreference: 25, maxAgePreference: 45 });
+    const cards = await discoverService.getProfiles(1000);
+    const ids = cards.map((card) => card.id);
+    for (const target of [liked, passed]) {
+      expect(cards.find((card) => card.id === String(target.profile.id))).toMatchObject({
+        id: String(target.profile.id), firstName: target.profile.firstName, lastName: "MatchingFixture",
+        age: expect.any(Number), bio: "", photos: [], interests: expect.any(Array), verified: false,
+        matchScore: expect.any(Number),
+      });
+      expect(ids).not.toContain(String(target.user.id));
+    }
+    for (const excluded of [actor, sameGender, tooOld]) expect(ids).not.toContain(String(excluded.profile.id));
+    const raw = (await client.default.get("/matches", { params: { limit: 1000 } })).data;
+    expect(raw).toMatchObject({ success: true, meta: { limit: "1000", count: raw.data.length } });
+    expect(raw.data.map((card: { id: number }) => String(card.id)).sort()).toEqual([...ids].sort());
+    expect(await discoverService.getProfiles(0)).toEqual([]);
+
+    const like = await discoverService.likeProfile(String(liked.profile.id));
+    expect(like).toEqual({ success: true, message: expect.any(String),
+      data: { status: "pending", is_match: false }, matched: false, matchId: expect.any(String) });
+    expect(like.matchId).toMatch(/^\d+$/);
+    const repeat = await discoverService.likeProfile(String(liked.profile.id));
+    expect(repeat).toEqual({ success: true, message: expect.any(String),
+      data: { status: "pending" }, matched: false, matchId: like.matchId });
+    const sent = (await client.default.get("/matches/sent")).data.data as MobileMatch[];
+    expect(sent.find((match) => String(match.id) === like.matchId)).toMatchObject({
+      profile: { id: actor.profile.id }, matchedProfile: { id: liked.profile.id }, status: "pending", isPending: true,
+    });
+    await discoverService.passProfile(String(passed.profile.id));
+    expect((await client.default.get("/matches/sent")).data.data.some((match: MobileMatch) =>
+      match.matchedProfile.id === passed.profile.id)).toBe(false);
+    const after = await discoverService.getProfiles(1000);
+    // The source retains pending/declined cards. Do not invent server-side swipe hiding or client cache behavior.
+    for (const target of [liked, passed]) expect(after.some((card) => card.id === String(target.profile.id))).toBe(true);
+    const passedLike = await discoverService.likeProfile(String(passed.profile.id));
+    expect(passedLike).toEqual({ success: true, message: expect.any(String),
+      data: { status: "declined" }, matched: false, matchId: expect.any(String) });
+    await expect(discoverService.likeProfile(String(actor.profile.id))).rejects.toMatchObject({ statusCode: 400 });
+  } finally { await service.logout(); }
+});
+
+it("matches reciprocal likes with unchanged likeBack and preserves legacy profile orientation", async () => {
+  const sender = await registerMatchingAccount("ReciprocalSender", "male");
+  const recipient = await registerMatchingAccount("ReciprocalRecipient", "female");
+  await service.login({ email: sender.email, password: sender.password });
+  const pending = await discoverService.likeProfile(String(recipient.profile.id));
+  await service.logout();
+  await service.login({ email: recipient.email, password: recipient.password });
+  try {
+    expect((await messagesService.getMessageRequests()).find((match) => String(match.id) === pending.matchId)).toMatchObject({
+      status: "pending", profile: { id: sender.profile.id }, matchedProfile: { id: recipient.profile.id },
+    });
+    // Who-liked-me is still a legacy list, not the helper's incompatible likes/count/isPremium object.
+    const whoLiked = (await client.default.get("/matches/who-liked-me")).data;
+    expect(Array.isArray(whoLiked.data)).toBe(true);
+    expect(whoLiked.data.find((match: MobileMatch) => String(match.id) === pending.matchId)).toMatchObject({ status: "pending" });
+    expect(whoLiked.meta.count).toBe(whoLiked.data.length);
+    expect(whoLiked).not.toHaveProperty("isPremium");
+    expect(whoLiked.data).not.toHaveProperty("isPremium");
+    const accepted = await likesService.likeBack(String(sender.profile.id));
+    expect(accepted).toEqual({ success: true, message: expect.any(String),
+      data: { status: "accepted", is_match: true }, matched: true, matchId: pending.matchId });
+    expect((await messagesService.getMessageRequests()).some((match) => String(match.id) === pending.matchId)).toBe(false);
+    const recent = (await messagesService.getRecentMatches()).find((match) => String(match.id) === accepted.matchId);
+    expect(recent).toMatchObject({ status: "accepted", isAccepted: true, isPending: false,
+      profile: { id: sender.profile.id, firstName: "ReciprocalSender" },
+      matchedProfile: { id: recipient.profile.id, firstName: "ReciprocalRecipient" },
+      matchedAt: expect.any(String), matchScore: expect.any(Number) });
+    await fixture.restart();
+    expect((await messagesService.getRecentMatches()).find((match) => String(match.id) === accepted.matchId)).toEqual(recent);
+    for (const path of ["/matches/my-matches", "/my-matches"]) {
+      const matches = (await client.default.get(path)).data.data as MobileMatch[];
+      expect(matches.find((match) => String(match.id) === accepted.matchId)).toEqual(recent);
+    }
+    await client.default.post(`/matches/${accepted.matchId}/block`);
+    expect((await discoverService.getProfiles(1000)).some((card) => card.id === String(sender.profile.id))).toBe(false);
+    await service.logout();
+    await service.login({ email: sender.email, password: sender.password });
+    expect((await messagesService.getRecentMatches()).some((match) => String(match.id) === accepted.matchId)).toBe(false);
+    expect((await discoverService.getProfiles(1000)).some((card) => card.id === String(recipient.profile.id))).toBe(false);
+  } finally { await service.logout(); }
+});
+
+it("accepts and declines incoming requests through unchanged message helpers over HTTP", async () => {
+  const sender = await registerMatchingAccount("RequestSender", "male");
+  const otherSender = await registerMatchingAccount("RequestOtherSender", "male");
+  const recipient = await registerMatchingAccount("RequestRecipient", "female");
+  await service.login({ email: sender.email, password: sender.password });
+  const toAccept = await discoverService.likeProfile(String(recipient.profile.id));
+  await expect(messagesService.acceptMessageRequest(toAccept.matchId)).rejects.toMatchObject({ statusCode: 403 });
+  await service.logout();
+  await service.login({ email: otherSender.email, password: otherSender.password });
+  const toDecline = await discoverService.likeProfile(String(recipient.profile.id));
+  await service.logout();
+  await service.login({ email: recipient.email, password: recipient.password });
+  try {
+    const requests = await messagesService.getMessageRequests();
+    const pending = requests.find((match) => String(match.id) === toAccept.matchId);
+    expect(pending).toMatchObject({ status: "pending", isPending: true, isAccepted: false,
+      profile: { id: sender.profile.id }, matchedProfile: { id: recipient.profile.id } });
+    expect(requests.find((match) => String(match.id) === toDecline.matchId)).toMatchObject({
+      status: "pending", profile: { id: otherSender.profile.id }, matchedProfile: { id: recipient.profile.id },
+    });
+    await messagesService.acceptMessageRequest(toAccept.matchId);
+    await messagesService.acceptMessageRequest(toAccept.matchId);
+    await messagesService.declineMessageRequest(toDecline.matchId);
+    await expect(messagesService.acceptMessageRequest(toDecline.matchId)).rejects.toMatchObject({ statusCode: 400 });
+    const remaining = await messagesService.getMessageRequests();
+    for (const result of [toAccept, toDecline]) expect(remaining.some((match) => String(match.id) === result.matchId)).toBe(false);
+    const recent = await messagesService.getRecentMatches();
+    expect(recent.find((match) => String(match.id) === toAccept.matchId)).toMatchObject({
+      status: "accepted", isAccepted: true, matchScore: pending!.matchScore, matchedAt: expect.any(String),
+      profile: { id: sender.profile.id }, matchedProfile: { id: recipient.profile.id },
+    });
+    expect(recent.some((match) => String(match.id) === toDecline.matchId)).toBe(false);
+    await client.default.delete(`/matches/${toAccept.matchId}`);
+    expect((await messagesService.getRecentMatches()).some((match) => String(match.id) === toAccept.matchId)).toBe(false);
+    await expect(messagesService.acceptMessageRequest(toAccept.matchId)).rejects.toMatchObject({ statusCode: 404 });
+  } finally { await service.logout(); }
 });

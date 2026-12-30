@@ -55,7 +55,7 @@ function mysql(name = "ndolo_next_test_123_0123456789abcdef") {
   vi.stubEnv("DB_HOST", "127.0.0.1");
   vi.stubEnv("DB_PORT", "3306");
   vi.stubEnv("DB_DATABASE", name);
-  const objects = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as Row[];
+  const objects = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name<>'sqlite_sequence'").all() as Row[];
   const columns: Row[] = [];
   const links: Row[] = [];
   for (const object of objects) {
@@ -122,14 +122,14 @@ describe("account deletion SQLite pilot guard", () => {
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
 
-  it("rejects unknown payments even without a foreign key", async () => {
-    sqlite.exec("CREATE TABLE payments (id INTEGER PRIMARY KEY, amount INTEGER)");
+  it.each(["payments", "messages"])("rejects unknown %s even without a foreign key", async (table) => {
+    sqlite.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY)`);
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
 
   it.each(["users", "profiles", "profile_photos", "interest_profile", "personality_trait_profile", "personal_access_tokens",
     "auth_login_attempts", "auth_refresh_sessions", "auth_session_access_tokens", "auth_registration_operations",
-    "profile_photo_operations", "profile_photo_cleanup", "auth_password_resets", "auth_password_mail", "auth_account_deletions", "auth_social_identities"])("rejects an extra erased column on %s", async (table) => {
+    "profile_photo_operations", "profile_photo_cleanup", "auth_password_resets", "auth_password_mail", "auth_account_deletions", "auth_social_identities", "user_matches", "matching_events"])("rejects an extra erased column on %s", async (table) => {
     sqlite.exec(`ALTER TABLE ${table} ADD COLUMN future_billing_id TEXT`);
     await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
   });
@@ -183,6 +183,29 @@ describe("account deletion SQLite pilot guard", () => {
   });
 
   it.each([
+    ["user_matches", "profile_id", "profiles"],
+    ["user_matches", "matched_profile_id", "profiles"],
+    ["matching_events", "match_id", "user_matches"],
+    ["matching_events", "sender_profile_id", "profiles"],
+    ["matching_events", "recipient_user_id", "users"],
+  ])("requires the approved 011 edge %s.%s -> %s", async (table, column, target) => {
+    const links = sqlite.prepare("SELECT * FROM pragma_foreign_key_list(?)").all(table);
+    expect(links).toContainEqual(expect.objectContaining({ from: column, table: target, to: "id", on_delete: "CASCADE" }));
+    const all = database.all.bind(database);
+    database.all = async <T extends Row>(sql: string, params?: QueryValue[]) => {
+      const rows = await all<T>(sql, params);
+      return params?.[0] === table && sql.includes("pragma_foreign_key_list")
+        ? rows.filter((row) => row.from !== column) : rows;
+    };
+    await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+  });
+
+  it("refuses a peer entity cascading from an approved matching relation", async () => {
+    sqlite.exec("CREATE TABLE messages (id INTEGER PRIMARY KEY, match_id INTEGER REFERENCES user_matches(id) ON DELETE CASCADE)");
+    await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+  });
+
+  it.each([
     ["NODE_ENV", "production"], ["DB_FOREIGN_KEYS", "false"], ["DB_FOREIGN_KEYS", "0"],
     ["DB_CONNECTION", "mysql"], ["DB_URL", "sqlite://secret"], ["DB_DATABASE", ""],
     ["DB_DATABASE", "\\\\server\\share\\guard.sqlite"], ["DB_DATABASE", "var/recipe.sqlite"],
@@ -198,6 +221,16 @@ describe("account deletion SQLite pilot guard", () => {
 });
 
 describe("account deletion MySQL metadata guard (no MySQL connection)", () => {
+  it.each(["missing edge", "changed target", "peer cascade"])("refuses unexpected 011 graph: %s", async (change) => {
+    const metadata = mysql();
+    const edge = metadata.links.find((row) => row.table_name === "matching_events" && row.column_name === "match_id")!;
+    expect(edge).toMatchObject({ target: "user_matches", target_column: "id", delete_rule: "CASCADE" });
+    if (change === "missing edge") metadata.links = metadata.links.filter((row) => row !== edge);
+    if (change === "changed target") edge.target = "profiles";
+    if (change === "peer cascade") metadata.links.push({ ...edge, table_name: "users", column_name: "id" });
+    await expect(assertAccountDeletionSchema(database)).rejects.toEqual(unavailable);
+  });
+
   it.each([1, "1"])("accepts canonical enabled session foreign key enforcement: %j", async (enabled) => {
     const metadata = mysql();
     metadata.foreignKeyChecks = [{ enabled }];

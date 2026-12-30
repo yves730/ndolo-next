@@ -1,18 +1,19 @@
-# Point de reprise - consultation des profils
+# Point de reprise - decouverte et matching
 
 ## Etat verifie
 
 Backend Next.js dans ce depot, mobile et Laravel freres inchanges. Contrat cible :
-adapter le backend au mobile existant. Dernier lot : GET /profiles/{id} et adapter
-getProfileDetails, avec champs/regles Laravel conserves sur instruction explicite.
-Pas de nouveau filtre de confidentialite. Les lots precedents restent valides,
+adapter le backend au mobile existant. Dernier lot : decouverte, deux scores,
+swipes et gestion des matchs. Trois corrections techniques autorisees : foi,
+comparaison ville/pays et objectif chaine. Poids et filtres restent ceux audites.
+La consultation conserve ses champs/regles Laravel sans nouveau filtre. Les lots precedents restent valides,
 social non branche en UI et suppression locale/off par defaut.
 
-- npm run check : 1640 tests standards, lint, typage et build reussis.
-- npm run test:mysql : 248 passes, 1 ignore sur 249 (privilege symlink fichier
+- npm run check : 2117 tests standards, lint, typage et build reussis.
+- npm run test:mysql : 272 passes, 1 ignore sur 273 (privilege symlink fichier
   Windows absent). Les tests de jonctions de repertoire passent.
 - npm run test:auth:http : serveur local reel, sessions et erreurs verifies.
-- npm run test:mobile-contract : 8 tests avec services mobiles existants,
+- npm run test:mobile-contract : 11 tests avec services mobiles existants,
   stockage natif seul simule. Inscription 201, relecture SQL, redemarrage serveur,
   medias 200 et reconnexion avec le mot de passe du compte cree. Edits de profil,
   preferences et localisation relus en SQL et apres redemarrage du serveur.
@@ -26,13 +27,15 @@ social non branche en UI et suppression locale/off par defaut.
   toujours utilisable apres restart. Ce n'est pas une recette d'ecran suppression.
   Helpers Google/Apple bodyless refuses avec/sans Bearer, aucun compte
   ou credential invente. Le parcours positif est dans la suite sociale separee.
-  Nouveau : getProfileDetails + resolveImageUrl reels, mapping noms/age/lieu/eglise/
+  getProfileDetails + resolveImageUrl reels, mapping noms/age/lieu/eglise/
   preferences et consultation source sans nouveau filtre. Aucun mobile modifie.
+  Trois parcours matching supplementaires : getProfiles/like/pass, likeBack
+  reciproque, demandes/accept/decline/recents, blocages, unmatch et restart.
 - Suite sociale HTTP complete : 21 passes avec SOCIAL_POSTMAN_TEST=1, dont 2 cas
   Postman effectifs et events request pour les deux membres. JWKS locaux et
   preuves de test signees via jose, pas de connexion reelle Google/Apple.
-- Migration 010 appliquee a la recette ; 001-010 et seed public relances :
-  checksums identiques, rien rejoue. 001-009 non modifiees.
+- Migration 011 appliquee a la recette ; 001-011 et seed public relances :
+  checksums identiques, rien rejoue. 001-010 non modifiees.
 - Relecture : READ COMMITTED pour PUT seul evite l'ancien snapshot apres attente
   d'authentification ; tests avec barriere sur reponses/pivots, meme pour {}.
 - Relecture photos : equite des reprises apres echec, protection des repertoires
@@ -50,19 +53,24 @@ social non branche en UI et suppression locale/off par defaut.
 - Relecture consultation : projection partagee et DTO prives preserves. Selection
   des grands IDs exacte mais refus de serialisation non JSON-safe en 503 ; limite
   PHP connue, aucun arrondi ou changement de type silencieux.
+- Relecture matching : casts marital/intention legacy conserves et entrees des
+  deux calculs separees. IDs de route normalises puis lies exactement ; users
+  participants verrouilles dans l'ordre numerique avant profils/relations.
+  23 cas MariaDB matching, reciproques/repetitions concurrents, rollback outbox,
+  expiration/revocation apres attente reelle et suppression sans toucher aux tiers.
 
 Les bases temporaires et leurs fichiers sont nettoyes par les tests. Aucune
 base de production ou donnee historique utilisee ; aucune execution UI Expo.
 
 ## Estimation backend
 
-**Environ 30 % de la surface API mobile identifiee**, ordre de grandeur, pas un jalon
+**Couverture partielle de la surface API mobile identifiee**, pas un jalon
 de preparation production. Le plan initial compte environ 66 appels mobiles et
 111 routes historiques, avec stubs et doublons : ce ne sont pas des denominateurs
 certifies. Les operations serveur incluent maintenant de nouveaux contrats
 (challenge/link/onboarding), pas seulement des appels mobiles existants : ne pas
-diviser leur nombre par 66 pour fabriquer un pourcentage de parite. Environ un
-tiers reste un ordre de grandeur, pas une ponderation par complexite/tests.
+diviser leur nombre par 66 pour fabriquer un pourcentage de parite. L'ancien ordre
+de grandeur d'environ un tiers n'est pas recalcule sans matrice ponderee actualisee.
 
 - Quatre referentiels : professions, interets, traits de personnalite, denominations.
 - Cinq operations d'identite/session : login, logout, me, refresh, register.
@@ -73,10 +81,12 @@ tiers reste un ordre de grandeur, pas une ponderation par complexite/tests.
 - Suppression du compte : pilote local au format web, pas un appel mobile actif.
 - Social : challenge/login/link et creation de profil explicite (aliases non comptes).
 - Consultation d'un autre profil : GET /profiles/{id}, source conservee.
+- Decouverte, like/pass, listes de demandes/matchs/recents/likes, accept/decline,
+  block/unmatch et outbox durable ; voir matching.md pour les limites.
 
 Sante et deux chemins medias exclus de ce comptage. Restent notamment
 extension de suppression aux domaines futurs, activation sociale reelle,
-matching/moderation, messagerie/temps reel, notifications, paiements/abonnements,
+moderation, messagerie/temps reel, livraison de notifications, paiements/abonnements,
 communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
 
 ## Reserves de mise en production
@@ -140,20 +150,28 @@ communautes/CMS, workers et administration. Les vues web ne sont pas migrees.
   religion/coordonnees ni ajouter de regle actif/adulte/blocage/profil viewer.
   Le lot conserve le comportement source ; pas de garantie de confidentialite
   nouvelle, ni effacement de ce que le client a deja recu. Voir other-profile.md.
+- Who-liked-me garde la liste legacy+meta.count ; le helper mobile attend un objet
+  likes/count/isPremium. Adapter avec le lot droits/abonnements, sans inventer Premium.
+- UserMatchResource garde profile=initiateur/matchedProfile=destinataire, meme si
+  une lecture UI de recents choisit le mauvais cote. Pas de reorientation implicite.
+- La contrainte dirigee inclut les soft-delete : re-like meme direction apres
+  unmatch peut retourner 503. Aucune restauration ni retention de conversation devinee.
+- matching_events marque une notification a livrer, pas un mail/push envoye.
+  Livraison, retention, volume du classement sans plafond et quotas restent a qualifier.
 
 ## Prochain lot
 
 La page web de reset seule est consignee dans reste-a-faire-hors-existant.md,
 a construire avec le front ; aucun autre manque n'est ajoute a cette liste.
 
-Reprendre la decouverte et le matching, apres audit des appels/filtres et des deux
-algorithmes existants ; ne pas modifier les regles sans accord. Aucun nouveau
-manque n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure,
-a traiter avec le front sans annoncer un parcours utilisateur deja valide.
+Lot matching termine localement. Suite naturelle : auditer messagerie et temps
+reel (routes, droits, conversations, read/unread, fournisseur), sans commencer une
+nouvelle implementation ni modifier les regles sans cadrage. Aucun nouveau manque
+n'est ajoute a reste-a-faire-hors-existant.md : seule la page reset y figure.
 Toute extension de domaine devra mettre a jour la suppression et ses politiques,
 pas simplement contourner la garde du graphe.
 
 Garder user.id et profile.id distincts ; tester acces croises et transactions
-sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-010 deja
+sur les deux moteurs. Ne modifier ni le mobile ni les migrations 001-011 deja
 appliquees. Les travaux d'exploitation ci-dessus restent des prerequis a toute
-exposition publique. Voir other-profile.md, social-auth.md et account-deletion.md.
+exposition publique. Voir matching.md, other-profile.md, social-auth.md et account-deletion.md.

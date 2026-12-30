@@ -43,6 +43,8 @@ identites et liaisons explicites. Les boutons/helpers du mobile restent des
 stubs sans preuve ; aucun succes social utilisateur n'est pretendu.
 La [consultation des profils](docs/other-profile.md) conserve les champs et regles
 Laravel a la demande explicite de l'utilisateur, sans durcissement de confidentialite.
+La [decouverte et le matching](docs/matching.md) ajoutent les deux scores distincts,
+likes/pass, demandes, matchs et blocages, avec outbox transactionnelle sans envoi.
 Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-fous.
 
 ## Etat initial
@@ -71,6 +73,9 @@ Voir le [guide MySQL local](docs/mysql-migration.md) pour les limites et garde-f
   un compte authentifie sans profil ; GET/PUT ne le creent jamais implicitement.
 - `GET /api/v1/profiles/{id}` reprend la consultation authentifiee par ID profil,
   sans ajouter de filtre actif/adulte/match ni retirer de champ du contrat source.
+- `GET /api/v1/matches` et `/matches/discover`, swipes like/pass, listes de demandes,
+  matchs/recents/likes, accept/decline/block et unmatch conservent les regles source.
+  Les trois corrections de foi/localisation/objectifs ont ete autorisees explicitement.
 - `POST /api/v1/auth/refresh` accepte le vrai refreshToken serveur dans le corps
   (reponse racine) ou le Bearer legacy sans ce champ (ancienne reponse imbriquee).
 - `POST /api/v1/auth/register` cree compte, profil, interets, photos et session.
@@ -129,9 +134,9 @@ npm run test:mysql
 Cette verification separee requiert le serveur local et les droits de creation
 de bases temporaires `ndolo_next_test_*`, nommees de facon unique. Son nettoyage
 ne doit supprimer que la base creee par le test, jamais `ndolo_next_recipe`.
-Verification locale apres consultation : 1640 tests standards et 248 tests
+Verification locale apres matching : 2117 tests standards et 272 tests
 MariaDB reussis (1 cas symlink fichier ignore faute de privilege Windows), lint,
-typage et build valides. Les huit tests optionnels des sources
+typage et build valides. Les onze tests optionnels des sources
 mobiles inchangees passent egalement. Les GET publics et le parcours
 prive synthetique ont ete verifies en HTTP sur le serveur de production local.
 Cela ne prouve pas encore la parite avec Laravel ou le mobile publie.
@@ -191,6 +196,11 @@ sans creer un compte ni remplacer les credentials. Les tests sociaux positifs
 sont separes : preuves signees de fixtures, pas un login reel Google/Apple.
 Le huitieme charge getProfileDetails et resolveImageUrl existants et verifie le
 mapping des champs et les regles de consultation source, sans modification mobile.
+Les trois suivants couvrent getProfiles/likeProfile/passProfile, likeBack reciproque,
+demandes/accept/decline/recents, blocage et unmatch avec persistance apres restart.
+Les erreurs sont celles normalisees par le client existant (statusCode), pas un
+nouvel objet Axios invente. Who-liked-me garde sa liste legacy : l'adaptation au
+helper likes/count/isPremium reste liee aux droits/abonnements, sans faux Premium.
 
 ```sh
 npm run test:social
